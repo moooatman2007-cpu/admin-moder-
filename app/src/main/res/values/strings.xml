@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">MIDAR Admin — مدار للإدارة</string>
+    <string name="notification_channel_payments_name">طلبات الدفع والاشتراكات</string>
+    <string name="notification_channel_payments_desc">إشعارات صوتية فورية عند وصول طلب دفع أو اشتراك جديد من المدرسين المستقلين</string>
+    <string name="notification_channel_teachers_name">طلبات تأكيد المدرسين</string>
+    <string name="notification_channel_teachers_desc">إشعارات صوتية فورية عند تسجيل مدرس جديد وبانتظار المراجعة</string>
+    <string name="notification_channel_monitor_name">المراقبة الفورية بالخلفية</string>
+    <string name="notification_channel_monitor_desc">إشعار صامت يبقي المراقبة الفورية نشطة لطلبات الدفع والمدرسين عند إغلاق التطبيق</string>
+</resources>
