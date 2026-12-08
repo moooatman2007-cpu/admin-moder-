@@ -34,7 +34,8 @@ enum class AdminRole(
     companion object {
         fun fromRaw(rawRole: String?): AdminRole {
             return when (rawRole?.trim()?.lowercase()) {
-                "super_admin", "owner", "admin", "platform_admin", "", null -> SUPER_ADMIN
+                "super_admin", "owner", "admin", "platform_admin" -> SUPER_ADMIN
+                null, "" -> VIEWER_AUDITOR
                 "operations_admin", "operations", "ops" -> OPERATIONS_ADMIN
                 "finance_admin", "finance", "accounting" -> FINANCE_ADMIN
                 "support_admin", "support" -> SUPPORT_ADMIN
