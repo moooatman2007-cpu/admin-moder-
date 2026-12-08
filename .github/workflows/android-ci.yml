@@ -35,6 +35,14 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Supabase broadcast Edge Function
+        run: deno check supabase/functions/send-teacher-broadcast/index.ts
+
       - name: Run unit tests, lint, and build debug APK
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
 
