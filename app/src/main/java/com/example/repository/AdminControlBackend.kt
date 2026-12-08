@@ -45,6 +45,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 internal class AdminControlBackend(
     private val clientProvider: () -> SupabaseClient,
@@ -254,8 +255,8 @@ internal class AdminControlBackend(
         val client = clientProvider()
         val token = client.auth.currentAccessTokenOrNull()
             ?: throw IllegalStateException("جلسة الإدارة غير نشطة.")
+        val requestKey = UUID.randomUUID().toString()
 
-        // Try Edge Function first (handles DB log + FCM push dispatch)
         if (isSupabaseKeyConfigured) {
             val endpoint = "${effectiveSupabaseUrl.trimEnd('/')}/functions/v1/send-teacher-broadcast"
             val payload = buildJsonObject {
@@ -263,44 +264,70 @@ internal class AdminControlBackend(
                 put("target_filter", buildJsonObject { filterMap.forEach { (k, v) -> put(k, v) } })
                 put("title", title.trim())
                 put("body", body.trim())
+                put("request_key", requestKey)
             }.toString()
 
             val req = Request.Builder()
                 .url(endpoint)
                 .addHeader("Authorization", "Bearer $token")
                 .addHeader("apikey", BuildConfig.SUPABASE_KEY)
+                .addHeader("Idempotency-Key", requestKey)
                 .addHeader("Content-Type", "application/json")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
 
             val edgeResult = withContext(Dispatchers.IO) {
-                try {
-                    val res = httpClient.newCall(req).execute()
-                    val text = res.body?.string() ?: ""
-                    if (res.isSuccessful) {
-                        val obj = jsonParser.parseToJsonElement(text) as? JsonObject
-                        TeacherBroadcastResult(
-                            success = true,
-                            broadcastId = obj?.get("broadcast_id")?.jsonPrimitive?.contentOrNull,
-                            expectedRecipients = obj?.get("expected_recipients")?.jsonPrimitive?.intOrNull ?: 0,
-                            sentCount = obj?.get("sent_count")?.jsonPrimitive?.intOrNull ?: 0,
-                            message = "تم إرسال الإشعار بنجاح."
-                        )
-                    } else if (res.code == 404) {
-                        null // Fall back to RPC below
-                    } else {
-                        val obj = try { jsonParser.parseToJsonElement(text) as? JsonObject } catch (_: Exception) { null }
-                        throw Exception(obj?.get("error")?.jsonPrimitive?.contentOrNull ?: "فشل إرسال الإشعار (${res.code})")
-                    }
-                } catch (e: Exception) {
-                    if (e.message?.contains("فشل إرسال") == true) throw e
+                val res = httpClient.newCall(req).execute()
+                val responseText = res.body?.string().orEmpty()
+
+                // Only a genuine 404 means the Edge Function is not deployed.
+                // Network errors and all other HTTP failures must not queue a second broadcast.
+                if (res.code == 404) {
                     null
+                } else {
+                    val obj = try {
+                        jsonParser.parseToJsonElement(responseText) as? JsonObject
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (!res.isSuccessful) {
+                        val message = obj?.get("error")?.jsonPrimitive?.contentOrNull
+                            ?: "فشل إرسال الإشعار (${res.code})."
+                        throw Exception(message)
+                    }
+
+                    val expected = obj?.get("expected_recipients")?.jsonPrimitive?.intOrNull ?: 0
+                    val sent = obj?.get("sent_count")?.jsonPrimitive?.intOrNull ?: 0
+                    val queued = obj?.get("queued_count")?.jsonPrimitive?.intOrNull ?: 0
+                    val failed = obj?.get("failed_count")?.jsonPrimitive?.intOrNull ?: 0
+                    val noToken = obj?.get("no_token_count")?.jsonPrimitive?.intOrNull ?: 0
+                    val status = obj?.get("status")?.jsonPrimitive?.contentOrNull ?: "unknown"
+                    val accepted = obj?.get("success")?.jsonPrimitive?.booleanOrNull ?: true
+
+                    val message = when {
+                        expected == 0 -> "لم يتم العثور على مدرسين مطابقين لنطاق الإرسال."
+                        queued > 0 -> "تم تسجيل الإشعار في طابور الإرسال: $queued قيد المعالجة، و$sent قبلها مزود FCM."
+                        failed > 0 || noToken > 0 ->
+                            "نتيجة الإرسال: $sent قُبلت من FCM، $failed فشلت، و$noToken بدون جهاز مسجل."
+                        sent >= expected && status == "completed" ->
+                            "قبل FCM جميع رسائل الإشعار المطلوبة ($sent). هذا تأكيد قبول المزود وليس تأكيد قراءة الأجهزة."
+                        else ->
+                            "حالة الإرسال: $status. المقبول من FCM: $sent من أصل $expected."
+                    }
+
+                    TeacherBroadcastResult(
+                        success = accepted && (sent > 0 || queued > 0 || expected == 0),
+                        broadcastId = obj?.get("broadcast_id")?.jsonPrimitive?.contentOrNull,
+                        expectedRecipients = expected,
+                        sentCount = sent,
+                        message = message
+                    )
                 }
             }
             if (edgeResult != null) return edgeResult
         }
 
-        // Fallback to RPC queuing
+        // Queue-only fallback is safe only when the function endpoint explicitly returns 404.
         return withTimeout(timeoutMs) {
             val resp = client.postgrest.rpc(
                 "send_teacher_broadcast_notification",
@@ -309,15 +336,22 @@ internal class AdminControlBackend(
                     put("p_target_filter", buildJsonObject { filterMap.forEach { (k, v) -> put(k, v) } })
                     put("p_title", title.trim())
                     put("p_body", body.trim())
+                    put("p_request_key", requestKey)
                 }
             )
             val obj = jsonParser.parseToJsonElement(resp.data.trim()) as? JsonObject
+            val expected = obj?.get("expected_recipients")?.jsonPrimitive?.intOrNull ?: 0
+            val queued = obj?.get("queued_count")?.jsonPrimitive?.intOrNull ?: expected
             TeacherBroadcastResult(
                 success = true,
                 broadcastId = obj?.get("broadcast_id")?.jsonPrimitive?.contentOrNull,
-                expectedRecipients = obj?.get("expected_recipients")?.jsonPrimitive?.intOrNull ?: 0,
+                expectedRecipients = expected,
                 sentCount = 0,
-                message = "تم تسجيل الإشعار في قائمة الانتظار (يتطلب نشر Edge Function لإتمام التسليم الفوري)."
+                message = if (expected == 0) {
+                    "لم يتم العثور على مدرسين مطابقين لنطاق الإرسال."
+                } else {
+                    "تم تسجيل $queued إشعارًا في الطابور. لم يتم تأكيد التسليم بعد، ويجب نشر معالج الإرسال."
+                }
             )
         }
     }
