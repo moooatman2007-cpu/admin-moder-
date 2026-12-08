@@ -147,7 +147,6 @@ object AdminRbacPolicy {
                 AdminPermission.SUPPORT_READ,
                 AdminPermission.SUPPORT_WRITE,
                 AdminPermission.NOTIFICATIONS_READ,
-                AdminPermission.NOTIFICATIONS_SEND,
                 AdminPermission.AUDIT_READ,
                 AdminPermission.SYSTEM_HEALTH_READ
             )
