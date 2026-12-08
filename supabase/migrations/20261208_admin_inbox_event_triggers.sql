@@ -124,13 +124,17 @@ create trigger trg_admin_teacher_subscription_inbox
 after insert on public.teacher_subscription_requests
 for each row execute function public.enqueue_admin_subscription_request_notification();
 
-drop trigger if exists trg_admin_payment_request_inbox on public.subscription_payment_requests;
-create trigger trg_admin_payment_request_inbox
-after insert or update of proof_url,status on public.subscription_payment_requests
+drop trigger if exists trg_admin_payment_request_inbox_insert on public.subscription_payment_requests;
+create trigger trg_admin_payment_request_inbox_insert
+after insert on public.subscription_payment_requests
+for each row execute function public.enqueue_admin_subscription_request_notification();
+
+drop trigger if exists trg_admin_payment_request_inbox_update on public.subscription_payment_requests;
+create trigger trg_admin_payment_request_inbox_update
+after update of proof_url,status on public.subscription_payment_requests
 for each row
 when (
-  tg_op = 'INSERT'
-  or coalesce(new.proof_url,'') is distinct from coalesce(old.proof_url,'')
+  coalesce(new.proof_url,'') is distinct from coalesce(old.proof_url,'')
   or (old.status is distinct from new.status and lower(new.status) in ('pending','submitted','awaiting_review'))
 )
 execute function public.enqueue_admin_subscription_request_notification();
