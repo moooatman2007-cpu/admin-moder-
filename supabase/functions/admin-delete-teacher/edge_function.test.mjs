@@ -193,7 +193,16 @@ function buildMockClients(customConfig = {}) {
               if (customConfig.isCallerAdmin === false) {
                 return { data: null, error: null };
               }
-              return { data: { id: "admin-rec-1", user_id: adminId, is_active: true }, error: null };
+              return {
+                data: {
+                  id: "admin-rec-1",
+                  user_id: adminId,
+                  is_active: true,
+                  role: customConfig.adminRole || "super_admin",
+                  permissions: customConfig.adminPermissions || [],
+                },
+                error: null,
+              };
             }
             if (customConfig.extraAdminUserIds && customConfig.extraAdminUserIds.includes(state.filters.user_id)) {
               return { data: { id: "admin-rec-extra", user_id: state.filters.user_id, is_active: true }, error: null };
@@ -886,4 +895,27 @@ test("26. Real Function: Successful end-to-end deletion returns HTTP 200 with op
   const log = mockAdmin._logsStore[0];
   assert.equal(log.action, "DELETE_TEACHER");
   assert.equal(log.details.result_status, "SUCCESS");
+});
+
+test("Deletion is denied when an active admin does not have teachers_delete", async () => {
+  const { mockCaller, mockAdmin } = buildMockClients({ adminRole: "viewer_auditor" });
+  const res = await handleTeacherDeletion(createValidRequest(), {
+    supabaseCaller: mockCaller,
+    supabaseAdmin: mockAdmin,
+  });
+  assert.equal(res.status, 403);
+  const payload = await res.json();
+  assert.match(payload.error, /teachers_delete/);
+  assert.equal(mockAdmin._getAcquiredLockToken(), null);
+});
+
+test("Deletion remains allowed by authorization gate for an active super admin", async () => {
+  const { mockCaller, mockAdmin } = buildMockClients({ adminRole: "super_admin" });
+  const res = await handleTeacherDeletion(createValidRequest(), {
+    supabaseCaller: mockCaller,
+    supabaseAdmin: mockAdmin,
+  });
+  // A later safety condition may still block a deletion, but it must not be rejected for RBAC.
+  const payload = await res.json();
+  assert.notEqual(payload.error?.includes("teachers_delete"), true);
 });
