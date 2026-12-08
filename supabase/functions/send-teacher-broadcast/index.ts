@@ -330,6 +330,95 @@ async function summarizeBroadcast(admin: any, broadcastId: string, expected: num
   };
 }
 
+async function drainAdminBroadcastQueue(admin: any): Promise<Response> {
+  const saRaw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") ?? "";
+  if (!saRaw) {
+    return response(503, { success: false, error: "FIREBASE_SERVICE_ACCOUNT_JSON is not configured; the queue was left untouched." });
+  }
+
+  let serviceAccount: ServiceAccount;
+  let accessToken: string;
+  try {
+    serviceAccount = JSON.parse(saRaw) as ServiceAccount;
+    accessToken = await getFirebaseAccessToken(serviceAccount);
+  } catch (error) {
+    console.error("Scheduled FCM worker configuration error:", error instanceof Error ? error.message : String(error));
+    return response(503, { success: false, error: "FCM credentials are unavailable; the queue was left untouched." });
+  }
+
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${serviceAccount.project_id}/messages:send`;
+  let processed = 0;
+  const touchedBroadcasts = new Set<string>();
+
+  for (let batch = 0; batch < MAX_CLAIM_BATCHES; batch++) {
+    const claimToken = crypto.randomUUID();
+    const { data: claimed, error: claimError } = await admin.rpc("claim_admin_push_notifications", {
+      p_claim_token: claimToken,
+      p_limit: CLAIM_BATCH_SIZE,
+    });
+    if (claimError) {
+      console.error("Scheduled admin broadcast claim failed:", claimError.message);
+      return response(500, { success: false, error: "Unable to claim queued broadcasts." });
+    }
+
+    const rows = (claimed ?? []) as PushRow[];
+    if (rows.length === 0) break;
+
+    for (const row of rows) {
+      if (row.broadcast_id) touchedBroadcasts.add(row.broadcast_id);
+    }
+
+    for (let offset = 0; offset < rows.length; offset += RECIPIENT_CONCURRENCY) {
+      const chunk = rows.slice(offset, offset + RECIPIENT_CONCURRENCY);
+      await Promise.all(chunk.map(async (row) => {
+        try {
+          await processRecipient(admin, row, claimToken, accessToken, endpoint);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          console.error("Scheduled broadcast recipient failed:", row.id, message);
+          try {
+            await updateClaimedRow(admin, row, claimToken, {
+              status: row.attempt_count >= MAX_ATTEMPTS ? "failed" : "pending",
+              next_attempt_at: new Date(Date.now() + 30_000).toISOString(),
+              last_error: message.slice(0, 1000),
+              error_message: message.slice(0, 1000),
+              lease_token: null,
+              lease_expires_at: null,
+            });
+          } catch (persistError) {
+            console.error("Scheduled worker could not release claim:", persistError);
+          }
+        }
+      }));
+    }
+    processed += rows.length;
+  }
+
+  const summaries: Record<string, unknown>[] = [];
+  for (const broadcastId of touchedBroadcasts) {
+    const { data, error } = await admin.from("teacher_broadcast_notifications")
+      .select("expected_recipients").eq("id", broadcastId).maybeSingle();
+    if (error || !data) {
+      console.error("Unable to load expected recipient count for broadcast:", broadcastId, error?.message);
+      continue;
+    }
+    try {
+      summaries.push(await summarizeBroadcast(admin, broadcastId, Number(data.expected_recipients ?? 0)));
+    } catch (error) {
+      console.error("Unable to refresh scheduled broadcast summary:", broadcastId,
+        error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  return response(200, {
+    success: true,
+    worker: "admin_broadcast_delivery",
+    processed_count: processed,
+    broadcasts_updated: summaries.length,
+    summaries,
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return response(405, { success: false, error: "Method not allowed" });
@@ -339,6 +428,24 @@ Deno.serve(async (req: Request) => {
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
     return response(500, { success: false, error: "Missing server Supabase configuration" });
+  }
+
+  const admin: any = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // pg_cron calls this endpoint with a Vault-backed worker secret. The secret is
+  // verified in Postgres and is never copied into GitHub or Edge Function logs.
+  const workerSecret = req.headers.get("x-worker-secret") ?? "";
+  if (workerSecret) {
+    const { data: workerAllowed, error: workerAuthError } = await admin.rpc(
+      "verify_admin_broadcast_worker_secret",
+      { p_secret: workerSecret },
+    );
+    if (workerAuthError || workerAllowed !== true) {
+      return response(401, { success: false, error: "Invalid worker credential" });
+    }
+    return await drainAdminBroadcastQueue(admin);
   }
 
   const authHeader = req.headers.get("authorization") ?? "";
@@ -415,9 +522,6 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const admin: any = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
   const endpoint = `https://fcm.googleapis.com/v1/projects/${serviceAccount.project_id}/messages:send`;
 
   for (let batch = 0; batch < MAX_CLAIM_BATCHES; batch++) {
