@@ -277,12 +277,12 @@ begin
     insert into public.admin_users
       (user_id,email,full_name,role,permissions,is_active,updated_at)
     values
-      (p_user_id,btrim(p_email),nullif(btrim(coalesce(p_full_name,'')),''),v_role,v_permissions,p_is_active,now())
+      (p_user_id,btrim(p_email),coalesce(nullif(btrim(coalesce(p_full_name,'')),''),btrim(p_email)),v_role,v_permissions,p_is_active,now())
     returning to_jsonb(admin_users) into v_new;
   else
     update public.admin_users
        set email = btrim(p_email),
-           full_name = nullif(btrim(coalesce(p_full_name,'')),''),
+           full_name = coalesce(nullif(btrim(coalesce(p_full_name,'')),''),btrim(p_email)),
            role = v_role,
            permissions = v_permissions,
            is_active = p_is_active,
@@ -736,6 +736,8 @@ create table if not exists public.support_ticket_replies (
   attachment_url text,
   created_at timestamptz not null default now()
 );
+
+grant select on public.support_ticket_replies to authenticated;
 
 create index if not exists idx_support_tickets_updated on public.support_tickets(updated_at desc);
 create index if not exists idx_support_replies_ticket_created on public.support_ticket_replies(ticket_id,created_at);
