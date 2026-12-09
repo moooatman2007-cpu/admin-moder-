@@ -432,14 +432,24 @@ private fun BroadcastHistoryCard(item: TeacherBroadcastLogItem) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(item.title, fontWeight = FontWeight.Bold)
                 StatusPill(
-                    text = item.status,
+                    text = when (item.status) {
+                        "queued" -> "قيد الإرسال"
+                        "completed" -> "اكتمل"
+                        "completed_with_errors" -> "اكتمل مع أخطاء"
+                        else -> item.status
+                    },
                     backgroundColor = StatusInfoBg,
                     contentColor = StatusInfoFg
                 )
             }
             Text(item.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                "النطاق: ${item.targetScope} • المستهدفون: ${item.expectedRecipients} • المرسَل: ${item.sentCount} • ${formatArabicDateShort(item.createdAt)}",
+                "النطاق: ${item.targetScope} • المستهدفون: ${item.expectedRecipients} • قبل Firebase: ${item.sentCount} • فشل: ${item.failedCount} • بلا جهاز: ${item.noTokenCount} • بالانتظار: ${item.queuedCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                formatArabicDateShort(item.createdAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
