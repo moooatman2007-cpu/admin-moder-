@@ -251,7 +251,7 @@ class BackgroundAlertEngineTest {
                 requestsProvider = {
                     listOf(
                         IndependentSubscriptionRequest(
-                            id = "subscription-event",
+                            id = "subscription-1",
                             teacherId = "teacher-1",
                             amount = 100.0,
                             status = "pending"
