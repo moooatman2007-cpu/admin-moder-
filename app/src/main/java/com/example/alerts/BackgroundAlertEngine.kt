@@ -1,5 +1,7 @@
 package com.example.alerts
 
+import com.example.data.AdminInboxNotification
+import com.example.data.NotificationEventType
 import com.example.data.IndependentSubscriptionRequest
 import com.example.data.Teacher
 import com.example.data.formatCurrencyEgp
