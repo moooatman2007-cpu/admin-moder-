@@ -163,9 +163,9 @@ class BackgroundAlertEngine(
                 } else {
                     val legacyAlreadyCoversThisEvent = when (notification.eventType) {
                         NotificationEventType.NEW_TEACHER ->
-                            notification.entityId?.trim() in legacyTeacherIds
+                            notification.entityId?.trim().orEmpty() in legacyTeacherIds
                         NotificationEventType.NEW_SUBSCRIPTION_REQUEST ->
-                            notification.entityId?.trim() in legacySubscriptionRequestIds
+                            notification.entityId?.trim().orEmpty() in legacySubscriptionRequestIds
                         else -> false
                     }
                     !legacyAlreadyCoversThisEvent
