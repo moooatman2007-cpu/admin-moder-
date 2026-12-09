@@ -26,7 +26,8 @@ data class BackgroundCheckResult(
     val paymentFetchSucceeded: Boolean,
     val teacherFetchSucceeded: Boolean,
     val shouldRetryWork: Boolean,
-    val authInvalidated: Boolean
+    val authInvalidated: Boolean,
+    val adminInboxFetchSucceeded: Boolean = false
 )
 
 class BackgroundAlertEngine(
@@ -39,6 +40,7 @@ class BackgroundAlertEngine(
         var teacherOk = false
         var shouldRetry = false
         var authInvalidated = false
+        var adminInboxOk = false
 
         // 1. Check independent payment / subscription requests
         val fetchedRequests: List<IndependentSubscriptionRequest>? = try {
@@ -120,12 +122,66 @@ class BackgroundAlertEngine(
             }
         }
 
+        // 3. Read the central admin inbox so receipts, support tickets and
+        // other database-triggered events are not missed by the legacy entity polling.
+        val fetchedInbox: List<AdminInboxNotification>? = try {
+            val rows = repository.getAdminNotifications()
+            adminInboxOk = true
+            rows
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            shouldRetry = true
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            when {
+                isAuthError(e) -> authInvalidated = true
+                isTransientNetworkOrServerError(e) -> shouldRetry = true
+            }
+            null
+        }
+
+        if (fetchedInbox != null) {
+            // These two event types are already covered by the legacy teacher and
+            // independent-subscription checks above; suppress them here to avoid duplicates.
+            val inboxOnlyEvents = fetchedInbox.filter { notification ->
+                notification.id.isNotBlank() &&
+                    notification.eventType !in setOf(
+                        NotificationEventType.NEW_TEACHER,
+                        NotificationEventType.NEW_SUBSCRIPTION_REQUEST
+                    )
+            }
+            val unseenInboxIds = store.claimUnseenAdminInboxIds(
+                candidateIds = inboxOnlyEvents.map { it.id },
+                initializeBaselineIfNeeded = true
+            ).toSet()
+
+            notifications += inboxOnlyEvents
+                .filter { it.id in unseenInboxIds }
+                .map { notification -> notification.toBackgroundPayload() }
+        }
+
         return BackgroundCheckResult(
             notifications = notifications,
             paymentFetchSucceeded = paymentOk,
             teacherFetchSucceeded = teacherOk,
             shouldRetryWork = shouldRetry && !authInvalidated,
-            authInvalidated = authInvalidated
+            authInvalidated = authInvalidated,
+            adminInboxFetchSucceeded = adminInboxOk
+        )
+    }
+
+    private fun AdminInboxNotification.toBackgroundPayload(): BackgroundNotificationPayload {
+        val teacherEvent = targetRoute.equals("teachers", ignoreCase = true)
+        return BackgroundNotificationPayload(
+            eventKey = "admin_inbox_${id.trim()}",
+            soundType = if (teacherEvent) AlertSoundType.NEW_TEACHER else AlertSoundType.NEW_PAYMENT_REQUEST,
+            title = title.ifBlank { eventType.labelAr },
+            body = body,
+            targetRoute = targetRoute.ifBlank { eventType.defaultRoute },
+            requestId = entityId?.takeIf { !teacherEvent },
+            teacherId = entityId?.takeIf { teacherEvent }
         )
     }
 
