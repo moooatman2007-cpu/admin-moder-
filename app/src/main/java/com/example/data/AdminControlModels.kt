@@ -145,6 +145,10 @@ data class TeacherBroadcastResult(
     val broadcastId: String? = null,
     val expectedRecipients: Int = 0,
     val sentCount: Int = 0,
+    val failedCount: Int = 0,
+    val noTokenCount: Int = 0,
+    val queuedCount: Int = 0,
+    val status: String = "queued",
     val message: String? = null
 )
 
