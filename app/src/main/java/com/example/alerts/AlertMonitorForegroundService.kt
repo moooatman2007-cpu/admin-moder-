@@ -122,7 +122,7 @@ class AlertMonitorForegroundService : Service() {
                             stopServiceCleanly()
                             return
                         }
-                        if (result.paymentFetchSucceeded || result.teacherFetchSucceeded) {
+                        if (result.paymentFetchSucceeded || result.teacherFetchSucceeded || result.adminInboxFetchSucceeded) {
                             store.recordBackgroundCheckTimestamp()
                             val formattedTime = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
                             updateOngoingStatus("آخر فحص ناجح: $formattedTime")
