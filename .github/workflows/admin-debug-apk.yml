@@ -1,0 +1,53 @@
+name: MIDAR Admin Debug APK
+
+on:
+  push:
+    branches:
+      - chore/sync-live-admin-broadcast-2026-12-09
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build admin debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare shared Madar production Supabase client config
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          grep -q '^SUPABASE_URL=https://oknpfsvmopdsgsfbbdcs\.supabase\.co$' .env
+          grep -q '^SUPABASE_KEY=sb_publishable_' .env
+          if grep -Eq 'YOUR_SUPABASE_URL|YOUR_SUPABASE_ANON_KEY|placeholder' .env; then
+            echo "::error::Supabase client config contains a placeholder."
+            exit 1
+          fi
+
+      - name: Build debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Upload admin debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: midar-admin-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
