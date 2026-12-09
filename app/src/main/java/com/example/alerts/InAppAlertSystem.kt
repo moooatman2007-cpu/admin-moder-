@@ -83,12 +83,12 @@ interface AlertDeduplicationStore {
         initializeBaselineIfNeeded: Boolean = true
     ): List<String> {
         val clean = candidateIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
-        if (clean.isEmpty()) return emptyList()
         if (!isAdminInboxBaselineInitialized() && initializeBaselineIfNeeded) {
-            addSeenAdminInboxIds(clean)
+            if (clean.isNotEmpty()) addSeenAdminInboxIds(clean)
             markAdminInboxBaselineInitialized()
             return emptyList()
         }
+        if (clean.isEmpty()) return emptyList()
         val existing = loadSeenAdminInboxIds()
         val unseen = clean.filterNot(existing::contains)
         addSeenAdminInboxIds(clean)
@@ -208,6 +208,7 @@ class InMemoryAlertDeduplicationStore(
             adminInboxBaselineReady = true
             return@synchronized emptyList()
         }
+        if (clean.isEmpty()) return@synchronized emptyList()
         val unseen = clean.filter { adminInboxIds.add(it) }
         trimOldestIfNeeded(adminInboxIds)
         unseen
@@ -394,7 +395,6 @@ class DataStoreAlertDeduplicationStore(
         initializeBaselineIfNeeded: Boolean
     ): List<String> {
         val clean = candidateIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
-        if (clean.isEmpty()) return emptyList()
         var result: List<String> = emptyList()
         try {
             appContext.midarAlertsDataStore.edit { prefs ->
@@ -406,7 +406,7 @@ class DataStoreAlertDeduplicationStore(
                     prefs[KEY_SEEN_ADMIN_INBOX_IDS] = boundList(current).toSet()
                     prefs[KEY_ADMIN_INBOX_BASELINE_READY] = true
                     result = emptyList()
-                } else {
+                } else if (clean.isNotEmpty()) {
                     val unseen = clean.filter { existing.add(it).also { added -> if (added) current.add(it) } }
                     if (unseen.isNotEmpty()) prefs[KEY_SEEN_ADMIN_INBOX_IDS] = boundList(current).toSet()
                     result = unseen
