@@ -247,11 +247,59 @@ class BackgroundAlertEngineTest {
             )
         )
         val result = BackgroundAlertEngine(
-            FakeBackgroundRepository(inboxProvider = { inbox }),
+            FakeBackgroundRepository(
+                requestsProvider = {
+                    listOf(
+                        IndependentSubscriptionRequest(
+                            id = "subscription-event",
+                            teacherId = "teacher-1",
+                            amount = 100.0,
+                            status = "pending"
+                        )
+                    )
+                },
+                teachersProvider = {
+                    listOf(Teacher(id = "teacher-1", full_name = "مدرس", account_status = "pending"))
+                },
+                inboxProvider = { inbox }
+            ),
             InMemoryAlertDeduplicationStore()
         ).checkOnce()
 
         assertTrue(result.notifications.isEmpty())
+    }
+
+    @Test
+    fun `admin inbox still notifies when legacy queries do not contain the entity`() = runTest {
+        val inbox = mutableListOf<AdminInboxNotification>()
+        val repo = FakeBackgroundRepository(inboxProvider = { inbox.toList() })
+        val engine = BackgroundAlertEngine(repo, InMemoryAlertDeduplicationStore())
+
+        assertTrue(engine.checkOnce().notifications.isEmpty())
+
+        inbox += AdminInboxNotification(
+            id = "institution-subscription-event",
+            eventType = NotificationEventType.NEW_SUBSCRIPTION_REQUEST,
+            title = "طلب اشتراك مؤسسة",
+            body = "طلب اشتراك جديد",
+            source = "database_trigger",
+            targetRoute = "payments",
+            entityId = "institution-subscription-1"
+        )
+        inbox += AdminInboxNotification(
+            id = "teacher-not-in-legacy-list",
+            eventType = NotificationEventType.NEW_TEACHER,
+            title = "مدرس جديد",
+            body = "مدرس جديد بانتظار المراجعة",
+            source = "database_trigger",
+            targetRoute = "teachers",
+            entityId = "teacher-not-in-legacy-list"
+        )
+
+        val result = engine.checkOnce()
+        assertEquals(2, result.notifications.size)
+        assertTrue(result.notifications.any { it.eventKey == "admin_inbox_institution-subscription-event" })
+        assertTrue(result.notifications.any { it.teacherId == "teacher-not-in-legacy-list" })
     }
 
     @Test
