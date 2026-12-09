@@ -290,9 +290,10 @@ internal class AdminControlBackend(
                         val failed = obj?.get("failed_count")?.jsonPrimitive?.intOrNull ?: 0
                         val noToken = obj?.get("no_token_count")?.jsonPrimitive?.intOrNull ?: 0
                         val queued = obj?.get("queued_count")?.jsonPrimitive?.intOrNull ?: 0
-                        val message = when (status) {
-                            "completed" -> "قبل Firebase الإرسال إلى الأجهزة المسجلة ($sent/$expected). هذا لا يؤكد فتح الإشعار على الهاتف."
-                            "completed_with_errors" -> "اكتملت المعالجة مع مشاكل: مقبول من Firebase $sent، فشل $failed، بلا جهاز مسجل $noToken."
+                        val message = when {
+                            expected == 0 -> "لا يوجد مدرسون ضمن النطاق المحدد؛ لم يتم إرسال إشعار."
+                            status == "completed" -> "قبل Firebase الإرسال إلى الأجهزة المسجلة ($sent/$expected). هذا لا يؤكد فتح الإشعار على الهاتف."
+                            status == "completed_with_errors" -> "اكتملت المعالجة مع مشاكل: مقبول من Firebase $sent، فشل $failed، بلا جهاز مسجل $noToken."
                             else -> "تم تسجيل الإشعار في طابور الإرسال. المتبقي بالانتظار: $queued من $expected. لم يكتمل الإرسال بعد."
                         }
                         TeacherBroadcastResult(
