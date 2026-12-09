@@ -63,8 +63,11 @@ jobs:
           node --experimental-loader ./supabase/functions/admin-delete-teacher/https_loader.mjs \
             --test ./supabase/functions/admin-delete-teacher/edge_function.test.mjs
 
-      - name: Type-check admin Edge Function
-        run: deno check supabase/functions/admin-delete-teacher/index.ts
+      - name: Type-check admin Edge Functions
+        run: |
+          deno check \
+            supabase/functions/admin-delete-teacher/index.ts \
+            supabase/functions/send-teacher-broadcast/index.ts
 
       - name: Build installable admin debug APK
         if: github.event_name != 'pull_request'
