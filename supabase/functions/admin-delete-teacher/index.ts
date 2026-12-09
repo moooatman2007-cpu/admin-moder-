@@ -152,7 +152,7 @@ export async function handleTeacherDeletion(
 
     const { data: adminRecord, error: adminQueryErr } = await supabaseAdmin
       .from("admin_users")
-      .select("id, user_id, is_active")
+      .select("id, user_id, is_active, role, permissions")
       .eq("user_id", callerUser.id)
       .eq("is_active", true)
       .maybeSingle();
@@ -176,6 +176,19 @@ export async function handleTeacherDeletion(
     if (!adminRecord) {
       return new Response(
         JSON.stringify({ success: false, error: "غير مصرح: هذا الحساب لا يملك صلاحيات المشرف النشط." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Enforce authorization on the server, not just by hiding the UI button.
+    // Missing/unknown roles fail closed. Custom permission overrides are checked explicitly.
+    const adminRole = String(adminRecord.role ?? "").trim().toLowerCase();
+    const adminPermissions = Array.isArray(adminRecord.permissions) ? adminRecord.permissions : [];
+    const isSuperAdmin = ["super_admin", "owner", "admin", "platform_admin"].includes(adminRole);
+    const canDeleteTeachers = isSuperAdmin || adminPermissions.includes("teachers_delete");
+    if (!canDeleteTeachers) {
+      return new Response(
+        JSON.stringify({ success: false, error: "غير مصرح: لا تملك صلاحية حذف حسابات المدرسين (teachers_delete)." }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }

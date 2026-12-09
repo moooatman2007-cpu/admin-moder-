@@ -70,7 +70,7 @@ class BackgroundAlertWorker(
             val engine = BackgroundAlertEngine(repository = repository, store = store)
             val result = engine.checkOnce()
 
-            if (result.paymentFetchSucceeded || result.teacherFetchSucceeded) {
+            if (result.paymentFetchSucceeded || result.teacherFetchSucceeded || result.adminInboxFetchSucceeded) {
                 store.recordBackgroundCheckTimestamp()
             }
 

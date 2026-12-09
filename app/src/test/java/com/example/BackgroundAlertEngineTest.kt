@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.data.AdminInboxNotification
+import com.example.data.NotificationEventType
 import com.example.alerts.AlertSoundType
 import com.example.alerts.BackgroundAlertEngine
 import com.example.alerts.InMemoryAlertDeduplicationStore
@@ -23,7 +25,8 @@ class BackgroundAlertEngineTest {
 
     private class FakeBackgroundRepository(
         var requestsProvider: suspend () -> List<IndependentSubscriptionRequest> = { emptyList() },
-        var teachersProvider: suspend () -> List<Teacher> = { emptyList() }
+        var teachersProvider: suspend () -> List<Teacher> = { emptyList() },
+        var inboxProvider: suspend () -> List<AdminInboxNotification> = { emptyList() }
     ) : IAdminRepository {
         override suspend fun verifyAdmin(userId: String): AdminUser? = null
         override suspend fun isAdmin(): Boolean = true
@@ -39,6 +42,7 @@ class BackgroundAlertEngineTest {
         override suspend fun getSubscriptionPlans(): List<SubscriptionPlan> = emptyList()
         override suspend fun getSubscriptions(): List<TeacherSubscription> = emptyList()
         override suspend fun getIndependentRequests(): List<IndependentSubscriptionRequest> = requestsProvider()
+        override suspend fun getAdminNotifications(): List<AdminInboxNotification> = inboxProvider()
         override suspend fun reviewIndependentSubscriptionRequest(
             requestId: String,
             decision: String,
@@ -183,6 +187,129 @@ class BackgroundAlertEngineTest {
         val result = BackgroundAlertEngine(repo, store).checkOnce()
         assertFalse(result.paymentFetchSucceeded)
         assertTrue(result.teacherFetchSucceeded)
+        assertTrue(result.shouldRetryWork)
+        assertFalse(result.authInvalidated)
+    }
+
+    @Test
+    fun `admin inbox establishes a silent baseline then notifies new payment proof exactly once`() = runTest {
+        val inbox = mutableListOf<AdminInboxNotification>()
+        val store = InMemoryAlertDeduplicationStore()
+        val repo = FakeBackgroundRepository(inboxProvider = { inbox.toList() })
+        val engine = BackgroundAlertEngine(repo, store)
+
+        val first = engine.checkOnce()
+        assertTrue(first.adminInboxFetchSucceeded)
+        assertTrue(first.notifications.isEmpty())
+        assertTrue(store.isAdminInboxBaselineInitialized())
+
+        inbox += AdminInboxNotification(
+            id = "inbox-payment-1",
+            eventType = NotificationEventType.NEW_PAYMENT_PROOF,
+            title = "إيصال دفع جديد",
+            body = "مدرس تجريبي • 499 ج.م",
+            source = "database_trigger",
+            targetRoute = "payments",
+            entityId = "payment-request-1"
+        )
+
+        val second = engine.checkOnce()
+        assertEquals(1, second.notifications.size)
+        assertEquals("admin_inbox_inbox-payment-1", second.notifications.single().eventKey)
+        assertEquals(AlertSoundType.NEW_PAYMENT_REQUEST, second.notifications.single().soundType)
+        assertEquals("payments", second.notifications.single().targetRoute)
+        assertEquals("payment-request-1", second.notifications.single().requestId)
+
+        val third = engine.checkOnce()
+        assertTrue(third.notifications.isEmpty())
+    }
+
+    @Test
+    fun `admin inbox suppresses teacher and independent subscription events already handled elsewhere`() = runTest {
+        val inbox = listOf(
+            AdminInboxNotification(
+                id = "teacher-event",
+                eventType = NotificationEventType.NEW_TEACHER,
+                title = "مدرس جديد",
+                body = "مدرس",
+                source = "database_trigger",
+                targetRoute = "teachers",
+                entityId = "teacher-1"
+            ),
+            AdminInboxNotification(
+                id = "subscription-event",
+                eventType = NotificationEventType.NEW_SUBSCRIPTION_REQUEST,
+                title = "طلب اشتراك",
+                body = "مدرس",
+                source = "database_trigger",
+                targetRoute = "payments",
+                entityId = "subscription-1"
+            )
+        )
+        val result = BackgroundAlertEngine(
+            FakeBackgroundRepository(
+                requestsProvider = {
+                    listOf(
+                        IndependentSubscriptionRequest(
+                            id = "subscription-1",
+                            teacherId = "teacher-1",
+                            amount = 100.0,
+                            status = "pending"
+                        )
+                    )
+                },
+                teachersProvider = {
+                    listOf(Teacher(id = "teacher-1", full_name = "مدرس", account_status = "pending"))
+                },
+                inboxProvider = { inbox }
+            ),
+            InMemoryAlertDeduplicationStore()
+        ).checkOnce()
+
+        assertTrue(result.notifications.isEmpty())
+    }
+
+    @Test
+    fun `admin inbox still notifies when legacy queries do not contain the entity`() = runTest {
+        val inbox = mutableListOf<AdminInboxNotification>()
+        val repo = FakeBackgroundRepository(inboxProvider = { inbox.toList() })
+        val engine = BackgroundAlertEngine(repo, InMemoryAlertDeduplicationStore())
+
+        assertTrue(engine.checkOnce().notifications.isEmpty())
+
+        inbox += AdminInboxNotification(
+            id = "institution-subscription-event",
+            eventType = NotificationEventType.NEW_SUBSCRIPTION_REQUEST,
+            title = "طلب اشتراك مؤسسة",
+            body = "طلب اشتراك جديد",
+            source = "database_trigger",
+            targetRoute = "payments",
+            entityId = "institution-subscription-1"
+        )
+        inbox += AdminInboxNotification(
+            id = "teacher-not-in-legacy-list",
+            eventType = NotificationEventType.NEW_TEACHER,
+            title = "مدرس جديد",
+            body = "مدرس جديد بانتظار المراجعة",
+            source = "database_trigger",
+            targetRoute = "teachers",
+            entityId = "teacher-not-in-legacy-list"
+        )
+
+        val result = engine.checkOnce()
+        assertEquals(2, result.notifications.size)
+        assertTrue(result.notifications.any { it.eventKey == "admin_inbox_institution-subscription-event" })
+        assertTrue(result.notifications.any { it.teacherId == "teacher-not-in-legacy-list" })
+    }
+
+    @Test
+    fun `admin inbox transient network failure requests retry`() = runTest {
+        val result = BackgroundAlertEngine(
+            FakeBackgroundRepository(inboxProvider = { throw IOException("Network unreachable") }),
+            InMemoryAlertDeduplicationStore()
+        ).checkOnce()
+
+        assertFalse(result.adminInboxFetchSucceeded)
         assertTrue(result.shouldRetryWork)
         assertFalse(result.authInvalidated)
     }

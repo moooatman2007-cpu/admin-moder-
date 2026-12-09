@@ -73,6 +73,27 @@ interface AlertDeduplicationStore {
     }
 
     suspend fun clear()
+
+    suspend fun loadSeenAdminInboxIds(): Set<String> = emptySet()
+    suspend fun addSeenAdminInboxIds(ids: Collection<String>) {}
+    suspend fun isAdminInboxBaselineInitialized(): Boolean = false
+    suspend fun markAdminInboxBaselineInitialized() {}
+    suspend fun claimUnseenAdminInboxIds(
+        candidateIds: Collection<String>,
+        initializeBaselineIfNeeded: Boolean = true
+    ): List<String> {
+        val clean = candidateIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        if (!isAdminInboxBaselineInitialized() && initializeBaselineIfNeeded) {
+            if (clean.isNotEmpty()) addSeenAdminInboxIds(clean)
+            markAdminInboxBaselineInitialized()
+            return emptyList()
+        }
+        if (clean.isEmpty()) return emptyList()
+        val existing = loadSeenAdminInboxIds()
+        val unseen = clean.filterNot(existing::contains)
+        addSeenAdminInboxIds(clean)
+        return unseen
+    }
 }
 
 class InMemoryAlertDeduplicationStore(
@@ -84,8 +105,10 @@ class InMemoryAlertDeduplicationStore(
     private val lock = Any()
     private val paymentIds = LinkedHashSet<String>(initialPaymentIds)
     private val teacherIds = LinkedHashSet<String>(initialTeacherIds)
+    private val adminInboxIds = LinkedHashSet<String>()
     private var paymentBaselineReady = initialPaymentBaselineReady
     private var teacherBaselineReady = initialTeacherBaselineReady
+    private var adminInboxBaselineReady = false
 
     override suspend fun loadSeenPaymentRequestIds(): Set<String> = synchronized(lock) {
         paymentIds.toSet()
@@ -154,12 +177,51 @@ class InMemoryAlertDeduplicationStore(
         unseen
     }
 
+    override suspend fun loadSeenAdminInboxIds(): Set<String> = synchronized(lock) {
+        adminInboxIds.toSet()
+    }
+
+    override suspend fun addSeenAdminInboxIds(ids: Collection<String>) {
+        val clean = ids.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        synchronized(lock) {
+            adminInboxIds.addAll(clean)
+            trimOldestIfNeeded(adminInboxIds)
+        }
+    }
+
+    override suspend fun isAdminInboxBaselineInitialized(): Boolean = synchronized(lock) {
+        adminInboxBaselineReady
+    }
+
+    override suspend fun markAdminInboxBaselineInitialized() {
+        synchronized(lock) { adminInboxBaselineReady = true }
+    }
+
+    override suspend fun claimUnseenAdminInboxIds(
+        candidateIds: Collection<String>,
+        initializeBaselineIfNeeded: Boolean
+    ): List<String> = synchronized(lock) {
+        val clean = candidateIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        if (!adminInboxBaselineReady && initializeBaselineIfNeeded) {
+            adminInboxIds.addAll(clean)
+            trimOldestIfNeeded(adminInboxIds)
+            adminInboxBaselineReady = true
+            return@synchronized emptyList()
+        }
+        if (clean.isEmpty()) return@synchronized emptyList()
+        val unseen = clean.filter { adminInboxIds.add(it) }
+        trimOldestIfNeeded(adminInboxIds)
+        unseen
+    }
+
     override suspend fun clear() {
         synchronized(lock) {
             paymentIds.clear()
             teacherIds.clear()
+            adminInboxIds.clear()
             paymentBaselineReady = false
             teacherBaselineReady = false
+            adminInboxBaselineReady = false
         }
     }
 
@@ -315,12 +377,55 @@ class DataStoreAlertDeduplicationStore(
         return result
     }
 
+    override suspend fun loadSeenAdminInboxIds(): Set<String> =
+        readSet(KEY_SEEN_ADMIN_INBOX_IDS)
+
+    override suspend fun addSeenAdminInboxIds(ids: Collection<String>) =
+        appendIds(KEY_SEEN_ADMIN_INBOX_IDS, ids)
+
+    override suspend fun isAdminInboxBaselineInitialized(): Boolean =
+        readPreferences()[KEY_ADMIN_INBOX_BASELINE_READY] ?: false
+
+    override suspend fun markAdminInboxBaselineInitialized() {
+        safeEdit { prefs -> prefs[KEY_ADMIN_INBOX_BASELINE_READY] = true }
+    }
+
+    override suspend fun claimUnseenAdminInboxIds(
+        candidateIds: Collection<String>,
+        initializeBaselineIfNeeded: Boolean
+    ): List<String> {
+        val clean = candidateIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        var result: List<String> = emptyList()
+        try {
+            appContext.midarAlertsDataStore.edit { prefs ->
+                val current = prefs[KEY_SEEN_ADMIN_INBOX_IDS]?.toMutableList() ?: mutableListOf()
+                val existing = current.toHashSet()
+                val baselineReady = prefs[KEY_ADMIN_INBOX_BASELINE_READY] ?: false
+                if (!baselineReady && initializeBaselineIfNeeded) {
+                    clean.forEach { if (existing.add(it)) current.add(it) }
+                    prefs[KEY_SEEN_ADMIN_INBOX_IDS] = boundList(current).toSet()
+                    prefs[KEY_ADMIN_INBOX_BASELINE_READY] = true
+                    result = emptyList()
+                } else if (clean.isNotEmpty()) {
+                    val unseen = clean.filter { existing.add(it).also { added -> if (added) current.add(it) } }
+                    if (unseen.isNotEmpty()) prefs[KEY_SEEN_ADMIN_INBOX_IDS] = boundList(current).toSet()
+                    result = unseen
+                }
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to claim admin inbox alert IDs: ${e.javaClass.simpleName}")
+        }
+        return result
+    }
+
     override suspend fun clear() {
         safeEdit { prefs ->
             prefs.remove(KEY_SEEN_PAYMENT_REQUEST_IDS)
             prefs.remove(KEY_SEEN_TEACHER_IDS)
+            prefs.remove(KEY_SEEN_ADMIN_INBOX_IDS)
             prefs.remove(KEY_PAYMENT_BASELINE_READY)
             prefs.remove(KEY_TEACHER_BASELINE_READY)
+            prefs.remove(KEY_ADMIN_INBOX_BASELINE_READY)
             prefs.remove(KEY_LAST_SYNCED_FCM_TOKEN)
             prefs.remove(KEY_LAST_BACKGROUND_CHECK_MS)
             prefs[KEY_LIVE_MONITOR_ENABLED] = false
@@ -375,8 +480,10 @@ class DataStoreAlertDeduplicationStore(
         private const val MAX_STORED_IDS = 500
         private val KEY_SEEN_PAYMENT_REQUEST_IDS = stringSetPreferencesKey("seen_payment_request_uuids")
         private val KEY_SEEN_TEACHER_IDS = stringSetPreferencesKey("seen_teacher_uuids")
+        private val KEY_SEEN_ADMIN_INBOX_IDS = stringSetPreferencesKey("seen_admin_inbox_notification_uuids")
         private val KEY_PAYMENT_BASELINE_READY = booleanPreferencesKey("payment_baseline_initialized")
         private val KEY_TEACHER_BASELINE_READY = booleanPreferencesKey("teacher_baseline_initialized")
+        private val KEY_ADMIN_INBOX_BASELINE_READY = booleanPreferencesKey("admin_inbox_baseline_initialized")
         private val KEY_BACKGROUND_ALERTS_ENABLED = booleanPreferencesKey("background_alerts_enabled")
         private val KEY_LIVE_MONITOR_ENABLED = booleanPreferencesKey("live_monitor_enabled")
         private val KEY_LAST_BACKGROUND_CHECK_MS = longPreferencesKey("last_background_check_ms")

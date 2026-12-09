@@ -145,6 +145,10 @@ data class TeacherBroadcastResult(
     val broadcastId: String? = null,
     val expectedRecipients: Int = 0,
     val sentCount: Int = 0,
+    val failedCount: Int = 0,
+    val noTokenCount: Int = 0,
+    val queuedCount: Int = 0,
+    val status: String = "queued",
     val message: String? = null
 )
 
@@ -155,6 +159,9 @@ data class TeacherBroadcastLogItem(
     val body: String,
     val expectedRecipients: Int,
     val sentCount: Int,
+    val failedCount: Int = 0,
+    val noTokenCount: Int = 0,
+    val queuedCount: Int = 0,
     val status: String,
     val createdAt: String?
 ) {
@@ -167,6 +174,9 @@ data class TeacherBroadcastLogItem(
                 body = (obj["body"] as? JsonPrimitive)?.contentOrNull ?: "",
                 expectedRecipients = (obj["expected_recipients"] as? JsonPrimitive)?.intOrNull ?: 0,
                 sentCount = (obj["sent_count"] as? JsonPrimitive)?.intOrNull ?: 0,
+                failedCount = (obj["failed_count"] as? JsonPrimitive)?.intOrNull ?: 0,
+                noTokenCount = (obj["no_token_count"] as? JsonPrimitive)?.intOrNull ?: 0,
+                queuedCount = (obj["queued_count"] as? JsonPrimitive)?.intOrNull ?: 0,
                 status = (obj["status"] as? JsonPrimitive)?.contentOrNull ?: "queued",
                 createdAt = (obj["created_at"] as? JsonPrimitive)?.contentOrNull
             )

@@ -1,5 +1,7 @@
 package com.example.alerts
 
+import com.example.data.AdminInboxNotification
+import com.example.data.NotificationEventType
 import com.example.data.IndependentSubscriptionRequest
 import com.example.data.Teacher
 import com.example.data.formatCurrencyEgp
@@ -26,7 +28,8 @@ data class BackgroundCheckResult(
     val paymentFetchSucceeded: Boolean,
     val teacherFetchSucceeded: Boolean,
     val shouldRetryWork: Boolean,
-    val authInvalidated: Boolean
+    val authInvalidated: Boolean,
+    val adminInboxFetchSucceeded: Boolean = false
 )
 
 class BackgroundAlertEngine(
@@ -39,6 +42,7 @@ class BackgroundAlertEngine(
         var teacherOk = false
         var shouldRetry = false
         var authInvalidated = false
+        var adminInboxOk = false
 
         // 1. Check independent payment / subscription requests
         val fetchedRequests: List<IndependentSubscriptionRequest>? = try {
@@ -120,12 +124,83 @@ class BackgroundAlertEngine(
             }
         }
 
+        // 3. Read the central admin inbox so receipts, support tickets and
+        // other database-triggered events are not missed by the legacy entity polling.
+        val fetchedInbox: List<AdminInboxNotification>? = try {
+            val rows = repository.getAdminNotifications()
+            adminInboxOk = true
+            rows
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            shouldRetry = true
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            when {
+                isAuthError(e) -> authInvalidated = true
+                isTransientNetworkOrServerError(e) -> shouldRetry = true
+            }
+            null
+        }
+
+        if (fetchedInbox != null) {
+            // Suppress an inbox event only when the corresponding legacy query
+            // actually returned that entity. This matters because getIndependentRequests()
+            // intentionally excludes institution-linked teachers.
+            val legacyTeacherIds = fetchedTeachers.orEmpty()
+                .map { it.id.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            val legacySubscriptionRequestIds = fetchedRequests.orEmpty()
+                .map { it.id.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
+            val inboxOnlyEvents = fetchedInbox.filter { notification ->
+                if (notification.id.isBlank()) {
+                    false
+                } else {
+                    val legacyAlreadyCoversThisEvent = when (notification.eventType) {
+                        NotificationEventType.NEW_TEACHER ->
+                            notification.entityId?.trim().orEmpty() in legacyTeacherIds
+                        NotificationEventType.NEW_SUBSCRIPTION_REQUEST ->
+                            notification.entityId?.trim().orEmpty() in legacySubscriptionRequestIds
+                        else -> false
+                    }
+                    !legacyAlreadyCoversThisEvent
+                }
+            }
+            val unseenInboxIds = store.claimUnseenAdminInboxIds(
+                candidateIds = inboxOnlyEvents.map { it.id },
+                initializeBaselineIfNeeded = true
+            ).toSet()
+
+            notifications += inboxOnlyEvents
+                .filter { it.id in unseenInboxIds }
+                .map { notification -> notification.toBackgroundPayload() }
+        }
+
         return BackgroundCheckResult(
             notifications = notifications,
             paymentFetchSucceeded = paymentOk,
             teacherFetchSucceeded = teacherOk,
             shouldRetryWork = shouldRetry && !authInvalidated,
-            authInvalidated = authInvalidated
+            authInvalidated = authInvalidated,
+            adminInboxFetchSucceeded = adminInboxOk
+        )
+    }
+
+    private fun AdminInboxNotification.toBackgroundPayload(): BackgroundNotificationPayload {
+        val teacherEvent = targetRoute.equals("teachers", ignoreCase = true)
+        return BackgroundNotificationPayload(
+            eventKey = "admin_inbox_${id.trim()}",
+            soundType = if (teacherEvent) AlertSoundType.NEW_TEACHER else AlertSoundType.NEW_PAYMENT_REQUEST,
+            title = title.ifBlank { eventType.labelAr },
+            body = body,
+            targetRoute = targetRoute.ifBlank { eventType.defaultRoute },
+            requestId = entityId?.takeIf { !teacherEvent },
+            teacherId = entityId?.takeIf { teacherEvent }
         )
     }
 

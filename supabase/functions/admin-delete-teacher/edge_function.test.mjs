@@ -193,7 +193,16 @@ function buildMockClients(customConfig = {}) {
               if (customConfig.isCallerAdmin === false) {
                 return { data: null, error: null };
               }
-              return { data: { id: "admin-rec-1", user_id: adminId, is_active: true }, error: null };
+              return {
+                data: {
+                  id: "admin-rec-1",
+                  user_id: adminId,
+                  is_active: true,
+                  role: customConfig.adminRole ?? "super_admin",
+                  permissions: customConfig.adminPermissions ?? [],
+                },
+                error: null,
+              };
             }
             if (customConfig.extraAdminUserIds && customConfig.extraAdminUserIds.includes(state.filters.user_id)) {
               return { data: { id: "admin-rec-extra", user_id: state.filters.user_id, is_active: true }, error: null };
@@ -324,6 +333,38 @@ test("5. Real Function: Caller not active admin in admin_users returns HTTP 403"
   const body = await res.json();
   assert.equal(body.success, false);
   assert.match(body.error, /غير مصرح: هذا الحساب لا يملك صلاحيات المشرف النشط/);
+});
+
+// ---------------------------------------------------------------------------
+// TEST 5b: Active admin without teachers_delete permission is forbidden
+// ---------------------------------------------------------------------------
+test("5b. Real Function: Active non-super admin without teachers_delete permission returns HTTP 403", async () => {
+  const { mockCaller, mockAdmin } = buildMockClients({
+    adminRole: "operations_admin",
+    adminPermissions: ["teachers_read", "dashboard_view"],
+  });
+  const req = createValidRequest();
+  const res = await handleTeacherDeletion(req, { supabaseCaller: mockCaller, supabaseAdmin: mockAdmin });
+  assert.equal(res.status, 403);
+  const body = await res.json();
+  assert.equal(body.success, false);
+  assert.match(body.error, /teachers_delete/);
+  assert.equal(mockAdmin._getAcquiredLockToken(), null, "A forbidden caller must not acquire the deletion lock");
+});
+
+// ---------------------------------------------------------------------------
+// TEST 5c: Explicit teachers_delete permission grants deletion entry
+// ---------------------------------------------------------------------------
+test("5c. Real Function: Explicit teachers_delete permission passes the authorization gate", async () => {
+  const { mockCaller, mockAdmin } = buildMockClients({
+    adminRole: "operations_admin",
+    adminPermissions: ["teachers_delete"],
+    teacherRecord: null,
+  });
+  const req = createValidRequest();
+  const res = await handleTeacherDeletion(req, { supabaseCaller: mockCaller, supabaseAdmin: mockAdmin });
+  // The function proceeds beyond the permission gate and reports the missing teacher.
+  assert.equal(res.status, 404);
 });
 
 // ---------------------------------------------------------------------------
