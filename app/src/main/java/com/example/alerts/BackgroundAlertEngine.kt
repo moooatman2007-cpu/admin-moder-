@@ -145,14 +145,31 @@ class BackgroundAlertEngine(
         }
 
         if (fetchedInbox != null) {
-            // These two event types are already covered by the legacy teacher and
-            // independent-subscription checks above; suppress them here to avoid duplicates.
+            // Suppress an inbox event only when the corresponding legacy query
+            // actually returned that entity. This matters because getIndependentRequests()
+            // intentionally excludes institution-linked teachers.
+            val legacyTeacherIds = fetchedTeachers.orEmpty()
+                .map { it.id.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            val legacySubscriptionRequestIds = fetchedRequests.orEmpty()
+                .map { it.id.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
             val inboxOnlyEvents = fetchedInbox.filter { notification ->
-                notification.id.isNotBlank() &&
-                    notification.eventType !in setOf(
-                        NotificationEventType.NEW_TEACHER,
-                        NotificationEventType.NEW_SUBSCRIPTION_REQUEST
-                    )
+                if (notification.id.isBlank()) {
+                    false
+                } else {
+                    val legacyAlreadyCoversThisEvent = when (notification.eventType) {
+                        NotificationEventType.NEW_TEACHER ->
+                            notification.entityId?.trim() in legacyTeacherIds
+                        NotificationEventType.NEW_SUBSCRIPTION_REQUEST ->
+                            notification.entityId?.trim() in legacySubscriptionRequestIds
+                        else -> false
+                    }
+                    !legacyAlreadyCoversThisEvent
+                }
             }
             val unseenInboxIds = store.claimUnseenAdminInboxIds(
                 candidateIds = inboxOnlyEvents.map { it.id },
