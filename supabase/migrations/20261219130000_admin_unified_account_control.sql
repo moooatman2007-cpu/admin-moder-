@@ -66,13 +66,12 @@ BEGIN
             'أبناء مرتبطون'
         FROM public.parent_profiles pp JOIN auth.users au ON au.id = pp.id
         UNION ALL
-        SELECT 'student', fs.student_user_id, fs.display_name, au.email, au.phone,
+        SELECT 'student', fs.id, fs.display_name, au.email, au.phone,
             fs.status, fs.created_at,
             (SELECT count(DISTINCT stl.teacher_id)::integer FROM public.student_teacher_links stl
              WHERE stl.family_student_id = fs.id AND stl.status = 'active'),
             'مدرسون مرتبطون'
-        FROM public.family_students fs JOIN auth.users au ON au.id = fs.student_user_id
-        WHERE fs.student_user_id IS NOT NULL
+        FROM public.family_students fs LEFT JOIN auth.users au ON au.id = fs.student_user_id
         UNION ALL
         SELECT 'secretary', sa.account_id, sa.full_name, sa.email, sa.phone,
             sa.status, sa.created_at, sa.related_count, sa.relation_label
@@ -154,9 +153,9 @@ BEGIN
             RAISE EXCEPTION 'Student status must be active or archived' USING ERRCODE = '22023';
         END IF;
         SELECT fs.status INTO v_old_status FROM public.family_students fs
-        WHERE fs.student_user_id=p_account_id FOR UPDATE;
+        WHERE fs.id=p_account_id FOR UPDATE;
         IF NOT FOUND THEN RAISE EXCEPTION 'Student account not found' USING ERRCODE = 'P0002'; END IF;
-        UPDATE public.family_students SET status=v_status,updated_at=now() WHERE student_user_id=p_account_id;
+        UPDATE public.family_students SET status=v_status,updated_at=now() WHERE id=p_account_id;
     ELSIF v_type = 'secretary' THEN
         IF v_status NOT IN ('active','revoked') THEN
             RAISE EXCEPTION 'Secretary status must be active or revoked' USING ERRCODE = '22023';
