@@ -3,6 +3,7 @@ package com.example.repository
 import android.util.Log
 import com.example.BuildConfig
 import com.example.data.AdminInboxNotification
+import com.example.data.MadarAccountsResult
 import com.example.data.AdminUser
 import com.example.data.ConnectionErrorRecord
 import com.example.data.Student
@@ -135,6 +136,60 @@ internal class AdminControlBackend(
                     throw Exception(obj["error"]?.jsonPrimitive?.contentOrNull ?: "فشل تحديث الاشتراك.")
                 }
             }
+        }
+    }
+
+
+    suspend fun getMadarAccounts(
+        accountType: String = "all",
+        status: String = "all",
+        search: String = "",
+        limit: Int = 100,
+        offset: Int = 0
+    ): MadarAccountsResult {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بعرض حسابات مدار.")
+        val params = buildJsonObject {
+            put("p_account_type", accountType)
+            put("p_status", status)
+            if (search.isBlank()) put("p_search", JsonNull) else put("p_search", search.trim())
+            put("p_limit", limit.coerceIn(1, 200))
+            put("p_offset", offset.coerceAtLeast(0))
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_list_madar_accounts", params)
+            val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
+                ?: throw IllegalStateException("استجابة قائمة الحسابات غير صالحة.")
+            MadarAccountsResult.fromJsonObject(root)
+        }
+    }
+
+    suspend fun setMadarAccountStatus(
+        accountType: String,
+        accountId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بتعديل حسابات مدار.")
+        if (accountId.isBlank()) throw IllegalArgumentException("معرّف الحساب غير صالح.")
+        if (reason.trim().length < 4) throw IllegalArgumentException("سبب الإجراء مطلوب.")
+        val params = buildJsonObject {
+            put("p_account_type", accountType)
+            put("p_account_id", accountId.trim())
+            put("p_new_status", newStatus)
+            put("p_reason", reason.trim())
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_set_madar_account_status", params)
+            val raw = response.data.trim()
+            if (raw.startsWith("{")) {
+                val result = jsonParser.parseToJsonElement(raw) as? JsonObject
+                if (result?.get("success")?.jsonPrimitive?.booleanOrNull == false) {
+                    throw IllegalStateException(
+                        result["error"]?.jsonPrimitive?.contentOrNull ?: "تعذر تحديث حالة الحساب."
+                    )
+                }
+            }
+            true
         }
     }
 

@@ -3,6 +3,8 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AdminInboxNotification
+import com.example.data.MadarAccount
+import com.example.data.MadarAccountsResult
 import com.example.data.AdminPermission
 import com.example.data.AdminPrincipal
 import com.example.data.AdminRbacPolicy
@@ -80,6 +82,13 @@ class AdminOperationsViewModel(
     private val _currentReport = MutableStateFlow<GeneratedReportTable?>(null)
     val currentReport = _currentReport.asStateFlow()
 
+    // Unified Madar account directory.
+    private val _madarAccounts = MutableStateFlow(MadarAccountsResult())
+    val madarAccounts = _madarAccounts.asStateFlow()
+    private var accountTypeFilter: String = "all"
+    private var accountStatusFilter: String = "all"
+    private var accountSearchFilter: String = ""
+
     // Historical Reviewed Payments (loaded strictly on-demand in Payments tab)
     private val _historicalPayments = MutableStateFlow<List<com.example.data.SubscriptionPaymentRequest>>(emptyList())
     val historicalPayments = _historicalPayments.asStateFlow()
@@ -100,6 +109,96 @@ class AdminOperationsViewModel(
     fun clearStatusMessage() {
         _statusMessage.value = null
     }
+
+
+    fun loadMadarAccounts(
+        principal: AdminPrincipal,
+        accountType: String = "all",
+        status: String = "all",
+        search: String = "",
+        append: Boolean = false
+    ) {
+        if (!principal.has(AdminPermission.SYSTEM_ACCOUNTS_READ)) {
+            _statusMessage.value = "لا تملك صلاحية عرض حسابات مدار."
+            return
+        }
+        if (!append) {
+            accountTypeFilter = accountType
+            accountStatusFilter = status
+            accountSearchFilter = search.trim()
+        }
+        val requestedType = if (append) accountTypeFilter else accountType
+        val requestedStatus = if (append) accountStatusFilter else status
+        val requestedSearch = if (append) accountSearchFilter else search.trim()
+        val requestedOffset = if (append) _madarAccounts.value.accounts.size else 0
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val page = repository.getMadarAccounts(
+                    accountType = requestedType,
+                    status = requestedStatus,
+                    search = requestedSearch,
+                    limit = 100,
+                    offset = requestedOffset
+                )
+                _madarAccounts.value = if (append) {
+                    _madarAccounts.value.copy(
+                        accounts = _madarAccounts.value.accounts + page.accounts,
+                        summary = page.summary,
+                        filteredCount = page.filteredCount
+                    )
+                } else page
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "تعذر تحميل حسابات مدار."
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun loadMoreMadarAccounts(principal: AdminPrincipal) {
+        loadMadarAccounts(principal = principal, append = true)
+    }
+
+    fun changeMadarAccountStatus(
+        principal: AdminPrincipal,
+        account: MadarAccount,
+        newStatus: String,
+        reason: String
+    ) {
+        if (!principal.has(AdminPermission.SYSTEM_ACCOUNTS_WRITE)) {
+            _statusMessage.value = "لا تملك صلاحية إيقاف أو إعادة تفعيل هذا الحساب."
+            return
+        }
+        if (reason.trim().length < 4) {
+            _statusMessage.value = "اكتب سببًا واضحًا للإجراء."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repository.setMadarAccountStatus(
+                    accountType = account.type.key,
+                    accountId = account.id,
+                    newStatus = newStatus,
+                    reason = reason.trim()
+                )
+                _statusMessage.value = "تم تحديث حالة ${account.type.labelAr} بنجاح."
+                _madarAccounts.value = repository.getMadarAccounts(
+                    accountType = accountTypeFilter,
+                    status = accountStatusFilter,
+                    search = accountSearchFilter,
+                    limit = 100,
+                    offset = 0
+                )
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "فشل تحديث حالة الحساب."
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
 
     fun loadStudentsOverview(dashState: DashboardState.Success) {
         viewModelScope.launch {

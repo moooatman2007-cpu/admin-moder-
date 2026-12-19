@@ -5,6 +5,7 @@ import com.example.BuildConfig
 import com.example.data.AdminAccountInfo
 import com.example.data.AdminInboxNotification
 import com.example.data.AdminUser
+import com.example.data.MadarAccountsResult
 import com.example.data.AuditLog
 import com.example.data.ConnectionErrorRecord
 import com.example.data.IndependentReviewResult
@@ -129,6 +130,21 @@ interface IAdminRepository {
         sortOrder: Int,
         isActive: Boolean
     ) {}
+    suspend fun getMadarAccounts(
+        accountType: String = "all",
+        status: String = "all",
+        search: String = "",
+        limit: Int = 100,
+        offset: Int = 0
+    ): MadarAccountsResult = MadarAccountsResult()
+
+    suspend fun setMadarAccountStatus(
+        accountType: String,
+        accountId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean = false
+
     suspend fun getAdminUsers(): List<AdminUser> = emptyList()
     suspend fun upsertAdminUser(
         userId: String,
@@ -1197,6 +1213,21 @@ open class AdminRepository(
             status = "SUCCESS"
         )
     }
+
+    override suspend fun getMadarAccounts(
+        accountType: String,
+        status: String,
+        search: String,
+        limit: Int,
+        offset: Int
+    ): MadarAccountsResult = controlBackend.getMadarAccounts(accountType, status, search, limit, offset)
+
+    override suspend fun setMadarAccountStatus(
+        accountType: String,
+        accountId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean = controlBackend.setMadarAccountStatus(accountType, accountId, newStatus, reason)
 
     override suspend fun getAdminUsers(): List<AdminUser> = controlBackend.getAdminUsers()
 
