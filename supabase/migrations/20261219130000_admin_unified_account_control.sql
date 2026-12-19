@@ -192,12 +192,12 @@ BEGIN
     END IF;
 
     INSERT INTO public.admin_audit_logs (
-        admin_id,action,target_teacher_id,details,operation_type,result_status,operation_details
+        admin_id,action,target_teacher_id,details,result_status,operation_details
     ) VALUES (
         auth.uid(),'ADMIN_ACCOUNT_STATUS_CHANGED',NULL,
         jsonb_build_object('entity_type',v_type,'entity_id',p_account_id,'previous_status',v_old_status,
             'new_status',v_status,'reason',v_reason,'result_status','SUCCESS'),
-        'ADMIN_ACCOUNT_STATUS_CHANGED','SUCCESS',
+        'SUCCESS',
         jsonb_build_object('entity_type',v_type,'entity_id',p_account_id,'previous_status',v_old_status,
             'new_status',v_status,'reason',v_reason)
     );
