@@ -2,6 +2,25 @@
 -- Additive only: no user rows, role links, academic records, or payment records are deleted.
 BEGIN;
 
+-- Extend the existing audit action allow-list for account lifecycle events.
+ALTER TABLE public.admin_audit_logs
+    DROP CONSTRAINT IF EXISTS chk_audit_action;
+ALTER TABLE public.admin_audit_logs
+    ADD CONSTRAINT chk_audit_action
+    CHECK (action = ANY (ARRAY[
+        'approve_subscription',
+        'renew_subscription',
+        'reject_request',
+        'suspend_teacher',
+        'reactivate_teacher',
+        'DELETE_TEACHER_INITIATED',
+        'DELETE_TEACHER',
+        'sync_qa_teacher_subscription',
+        'activate_teacher',
+        'resolve_stuck_whatsapp_delivery',
+        'ADMIN_ACCOUNT_STATUS_CHANGED'
+    ]::text[]));
+
 CREATE OR REPLACE FUNCTION public.admin_list_madar_accounts(
     p_account_type text DEFAULT 'all', p_status text DEFAULT 'all',
     p_search text DEFAULT NULL, p_limit integer DEFAULT 100, p_offset integer DEFAULT 0
