@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.MadarAccount
 import com.example.data.MadarAccountType
+import com.example.data.MadarAccountDetails
 import com.example.data.MadarAccountsResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -53,6 +54,48 @@ class MadarAccountModelTest {
         assertTrue(parent.canBeManagedHere)
         assertFalse(teacher.canBeManagedHere)
         assertEquals("active", account("student","archived").nextAdministrativeStatus)
+    }
+
+
+    @Test
+    fun parses_parent_and_student_relationship_details_from_rpc_payload() {
+        val parent = MadarAccountDetails.fromJsonObject(
+            Json.parseToJsonElement(
+                """
+                {
+                  "account": {"id":"parent-1","account_type":"parent","full_name":"ولي أمر","status":"active"},
+                  "summary": {"children_count":2,"active_children_count":1,"linked_teachers_count":3},
+                  "relationships": [
+                    {"kind":"student","id":"student-1","full_name":"طالب","status":"active","detail":"father","secondary":"مدرس أول، مدرس ثان"}
+                  ]
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        assertEquals("parent-1", parent.id)
+        assertEquals(2, parent.summary["children_count"])
+        assertEquals(1, parent.relationships.size)
+        assertEquals("student", parent.relationships.single().kind)
+        assertEquals("مدرس أول، مدرس ثان", parent.relationships.single().secondary)
+
+        val student = MadarAccountDetails.fromJsonObject(
+            Json.parseToJsonElement(
+                """
+                {
+                  "account": {"id":"student-1","account_type":"student","full_name":"طالب","status":"active"},
+                  "summary": {"parents_count":1,"teachers_count":2},
+                  "relationships": [
+                    {"kind":"parent","id":"parent-1","full_name":"ولي أمر","status":"active","detail":"father","secondary":"ولي الأمر الأساسي"},
+                    {"kind":"teacher","id":"teacher-1","full_name":"مدرس","status":"active","detail":"ST-10"}
+                  ]
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        assertEquals(MadarAccountType.STUDENT, student.accountType)
+        assertEquals(1, student.summary["parents_count"])
+        assertEquals(2, student.summary["teachers_count"])
+        assertEquals(listOf("parent", "teacher"), student.relationships.map { it.kind })
     }
 
     private fun account(type: String,status: String): MadarAccount =
