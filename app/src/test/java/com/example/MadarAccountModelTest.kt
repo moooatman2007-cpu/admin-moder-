@@ -146,6 +146,7 @@ class MadarAccountModelTest {
                     {"schema":"public","table":"students","constraint":"students_teacher_id_fkey","count":5},
                     {"schema":"public","table":"subscription_receipts","constraint":"receipts_teacher_id_fkey","count":2}
                   ],
+                  "eligibility_reasons": ["حالة الحساب غير مؤهلة", "توجد سجلات مرتبطة"],
                   "policy":"الحذف يحتاج إلى عدم وجود سجلات مرتبطة"
                 }
                 """.trimIndent()
@@ -155,6 +156,8 @@ class MadarAccountModelTest {
         assertFalse(preview.canDelete)
         assertEquals(2, preview.dependencyTableCount)
         assertEquals(7L, preview.totalLinkedRows)
+        assertEquals(2, preview.eligibilityReasons.size)
+        assertEquals("حالة الحساب غير مؤهلة", preview.eligibilityReasons.first())
         assertEquals(listOf("طلاب المدرس", "السجلات المالية والاشتراكات"), preview.dependencies.map { it.displayName })
     }
 
