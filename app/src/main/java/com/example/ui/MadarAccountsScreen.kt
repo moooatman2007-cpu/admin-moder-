@@ -173,7 +173,7 @@ fun MadarAccountsScreen(
                                 selected = selectedType == key,
                                 onClick = {
                                     selectedType = key
-                                    principal?.let { opsViewModel.loadMadarAccounts(it, key, search = search) }
+                                    principal?.let { opsViewModel.loadMadarAccounts(it, key, status = selectedStatus, search = search) }
                                 },
                                 label = { Text(label) }
                             )
@@ -186,7 +186,7 @@ fun MadarAccountsScreen(
                         Text("النتائج: ${filteredItems.size} من ${accountsResult.filteredCount}",
                             style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                         Button(
-                            onClick = { principal?.let { opsViewModel.loadMadarAccounts(it, selectedType, search = search) } },
+                            onClick = { principal?.let { opsViewModel.loadMadarAccounts(it, selectedType, status = selectedStatus, search = search) } },
                             enabled = !isBusy
                         ) { Text("بحث") }
                     }
