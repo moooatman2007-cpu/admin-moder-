@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.data.AdminInboxNotification
 import com.example.data.MadarAccountDetails
+import com.example.data.TeacherDeletionPreview
 import com.example.data.MadarAccountsResult
 import com.example.data.AdminUser
 import com.example.data.ConnectionErrorRecord
@@ -164,6 +165,17 @@ internal class AdminControlBackend(
         }
     }
 
+    suspend fun previewTeacherDeletion(teacherId: String): TeacherDeletionPreview {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بمعاينة حذف المدرس.")
+        if (teacherId.isBlank()) throw IllegalArgumentException("معرّف المدرس غير صالح.")
+        val params = buildJsonObject { put("p_teacher_id", teacherId.trim()) }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_preview_teacher_deletion", params)
+            val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
+                ?: throw IllegalStateException("استجابة معاينة الحذف غير صالحة.")
+            TeacherDeletionPreview.fromJsonObject(root)
+        }
+    }
     suspend fun getMadarAccountDetails(
         accountType: String,
         accountId: String
