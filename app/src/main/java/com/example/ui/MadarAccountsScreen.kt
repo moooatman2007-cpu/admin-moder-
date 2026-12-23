@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AdminPermission
 import com.example.data.MadarAccount
+import com.example.data.MadarAccountDetails
 import com.example.data.MadarAccountType
 import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusDangerFg
@@ -46,12 +47,15 @@ fun MadarAccountsScreen(
     val accountsResult by opsViewModel.madarAccounts.collectAsState()
     val isBusy by opsViewModel.isBusy.collectAsState()
     val statusMessage by opsViewModel.statusMessage.collectAsState()
+    val accountDetails by opsViewModel.madarAccountDetails.collectAsState()
+    val isLoadingDetails by opsViewModel.isLoadingMadarAccountDetails.collectAsState()
     val principal = (dashState as? DashboardState.Success)?.adminAccountInfo?.principal
     val canRead = principal?.has(AdminPermission.SYSTEM_ACCOUNTS_READ) == true
     val canWrite = principal?.has(AdminPermission.SYSTEM_ACCOUNTS_WRITE) == true
     var selectedType by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
     var pendingAccount by remember { mutableStateOf<MadarAccount?>(null) }
+    var detailsAccount by remember { mutableStateOf<MadarAccount?>(null) }
     var reason by remember { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
 
@@ -167,6 +171,10 @@ fun MadarAccountsScreen(
                     items(filteredItems, key = { "${it.type.key}:${it.id}" }) { account ->
                         MadarAccountCard(account, canWrite,
                             onOpenTeacher = { onTeacherClick(account.id) },
+                            onOpenDetails = {
+                                detailsAccount = account
+                                principal?.let { opsViewModel.loadMadarAccountDetails(it, account) }
+                            },
                             onChangeStatus = { pendingAccount = account; reason = "" })
                     }
                 }
@@ -185,6 +193,18 @@ fun MadarAccountsScreen(
                 }
             }
         }
+    }
+
+    detailsAccount?.let { selectedDetailsAccount ->
+        MadarAccountDetailsDialog(
+            account = selectedDetailsAccount,
+            details = accountDetails?.takeIf { it.id == selectedDetailsAccount.id },
+            isLoading = isLoadingDetails,
+            onDismiss = {
+                detailsAccount = null
+                opsViewModel.clearMadarAccountDetails()
+            }
+        )
     }
 
     val selected = pendingAccount
@@ -232,6 +252,7 @@ private fun MadarAccountCard(
     account: MadarAccount,
     canWrite: Boolean,
     onOpenTeacher: () -> Unit,
+    onOpenDetails: () -> Unit,
     onChangeStatus: () -> Unit
 ) {
     val (background, foreground) = when {
@@ -268,9 +289,117 @@ private fun MadarAccountCard(
             }
             if (account.type == MadarAccountType.TEACHER) {
                 OutlinedButton(onClick = onOpenTeacher, modifier = Modifier.fillMaxWidth()) { Text("فتح ملف المدرس") }
-            } else if (canWrite) {
-                Button(onClick = onChangeStatus, modifier = Modifier.fillMaxWidth()) { Text(account.actionLabel) }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = onOpenDetails, modifier = Modifier.weight(1f)) {
+                        Text("عرض التفاصيل")
+                    }
+                    if (canWrite) {
+                        Button(onClick = onChangeStatus, modifier = Modifier.weight(1f)) {
+                            Text(account.actionLabel)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun MadarAccountDetailsDialog(
+    account: MadarAccount,
+    details: MadarAccountDetails?,
+    isLoading: Boolean,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(account.fullName, fontWeight = FontWeight.Bold)
+                Text(account.type.labelAr, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when {
+                    isLoading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    details == null -> Text("تعذر تحميل التفاصيل. أغلق النافذة وحاول مرة أخرى.")
+                    else -> {
+                        Card(shape = RoundedCornerShape(14.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("بيانات الحساب", fontWeight = FontWeight.Bold)
+                                Text("الحالة: " + when (details.status.lowercase()) {
+                                    "active", "approved" -> "نشط"
+                                    "suspended" -> "موقوف"
+                                    "archived" -> "مؤرشف"
+                                    "revoked" -> "تم إلغاء الارتباط"
+                                    else -> details.status
+                                })
+                                details.email?.let { Text("البريد: " + it) }
+                                details.phone?.let { Text("الهاتف: " + it) }
+                            }
+                        }
+                        if (details.summary.isNotEmpty()) {
+                            Card(shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("ملخص الارتباطات", fontWeight = FontWeight.Bold)
+                                    details.summary.forEach { (key, value) ->
+                                        val label = when (key) {
+                                            "children_count" -> "إجمالي الأبناء"
+                                            "active_children_count" -> "الأبناء النشطون"
+                                            "linked_teachers_count" -> "المدرسون المرتبطون"
+                                            "parents_count" -> "أولياء الأمور"
+                                            "teachers_count" -> "المدرسون"
+                                            "active_links_count" -> "الارتباطات النشطة"
+                                            else -> key
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(value.toString(), fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text("العلاقات المرتبطة", fontWeight = FontWeight.Bold)
+                        if (details.relationships.isEmpty()) {
+                            Text("لا توجد علاقات مرتبطة بهذا الحساب حالياً.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            details.relationships.forEach { relation ->
+                                Card(shape = RoundedCornerShape(14.dp), border = CardDefaults.outlinedCardBorder()) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(relation.kindLabel, style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                            Text(relation.statusLabel, style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Text(relation.fullName, fontWeight = FontWeight.SemiBold)
+                                        relation.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                        relation.secondary?.takeUnless { it.startsWith("[") }?.let {
+                                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+    )
 }
