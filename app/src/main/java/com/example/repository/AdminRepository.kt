@@ -20,6 +20,7 @@ import com.example.data.SupportTicketReply
 import com.example.data.SystemHealthSnapshot
 import com.example.data.SystemSettingItem
 import com.example.data.Teacher
+import com.example.data.TeacherDeletionPreview
 import com.example.data.TeacherBroadcastLogItem
 import com.example.data.TeacherBroadcastResult
 import com.example.data.TeacherSubscription
@@ -73,6 +74,7 @@ interface IAdminRepository {
     suspend fun activateTeacher(teacherId: String, notes: String? = null) {}
     suspend fun rejectRequest(teacherId: String, reason: String?)
     suspend fun deleteTeacher(teacherId: String)
+    suspend fun previewTeacherDeletion(teacherId: String): TeacherDeletionPreview? = null
     suspend fun getTeacherById(teacherId: String): Teacher?
     suspend fun getTeachers(): List<Teacher>
     suspend fun getStudents(): List<Student>
@@ -1231,6 +1233,8 @@ open class AdminRepository(
         offset: Int
     ): MadarAccountsResult = controlBackend.getMadarAccounts(accountType, status, search, limit, offset)
 
+    override suspend fun previewTeacherDeletion(teacherId: String): TeacherDeletionPreview =
+        controlBackend.previewTeacherDeletion(teacherId)
     override suspend fun getMadarAccountDetails(
         accountType: String,
         accountId: String
