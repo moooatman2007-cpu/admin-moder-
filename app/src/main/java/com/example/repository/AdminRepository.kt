@@ -144,6 +144,9 @@ interface IAdminRepository {
         accountId: String
     ): MadarAccountDetails? = null
 
+    suspend fun setSecretaryTeacherLinkStatus(
+        secretaryUserId: String, ownerTeacherId: String, newStatus: String, reason: String
+    ): Boolean = false
     suspend fun setMadarAccountStatus(
         accountType: String,
         accountId: String,
@@ -1233,6 +1236,9 @@ open class AdminRepository(
         accountId: String
     ): MadarAccountDetails = controlBackend.getMadarAccountDetails(accountType, accountId)
 
+    override suspend fun setSecretaryTeacherLinkStatus(
+        secretaryUserId: String, ownerTeacherId: String, newStatus: String, reason: String
+    ): Boolean = controlBackend.setSecretaryTeacherLinkStatus(secretaryUserId, ownerTeacherId, newStatus, reason)
     override suspend fun setMadarAccountStatus(
         accountType: String,
         accountId: String,
