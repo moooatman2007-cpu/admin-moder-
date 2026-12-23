@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AdminInboxNotification
 import com.example.data.MadarAccount
+import com.example.data.MadarAccountDetails
 import com.example.data.MadarAccountsResult
 import com.example.data.AdminPermission
 import com.example.data.AdminPrincipal
@@ -85,6 +86,10 @@ class AdminOperationsViewModel(
     // Unified Madar account directory.
     private val _madarAccounts = MutableStateFlow(MadarAccountsResult())
     val madarAccounts = _madarAccounts.asStateFlow()
+    private val _madarAccountDetails = MutableStateFlow<MadarAccountDetails?>(null)
+    val madarAccountDetails = _madarAccountDetails.asStateFlow()
+    private val _isLoadingMadarAccountDetails = MutableStateFlow(false)
+    val isLoadingMadarAccountDetails = _isLoadingMadarAccountDetails.asStateFlow()
     private var accountTypeFilter: String = "all"
     private var accountStatusFilter: String = "all"
     private var accountSearchFilter: String = ""
@@ -110,6 +115,33 @@ class AdminOperationsViewModel(
         _statusMessage.value = null
     }
 
+
+    fun loadMadarAccountDetails(principal: AdminPrincipal, account: MadarAccount) {
+        if (!principal.has(AdminPermission.SYSTEM_ACCOUNTS_READ)) {
+            _statusMessage.value = "لا تملك صلاحية عرض تفاصيل الحساب."
+            return
+        }
+        if (!account.canBeManagedHere) {
+            _statusMessage.value = "افتح ملف المدرس لعرض تفاصيله وإجراءاته."
+            return
+        }
+        _madarAccountDetails.value = null
+        viewModelScope.launch {
+            _isLoadingMadarAccountDetails.value = true
+            try {
+                _madarAccountDetails.value = repository.getMadarAccountDetails(account.type.key, account.id)
+                    ?: throw IllegalStateException("خدمة تفاصيل الحساب غير متاحة.")
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "تعذر تحميل تفاصيل الحساب."
+            } finally {
+                _isLoadingMadarAccountDetails.value = false
+            }
+        }
+    }
+
+    fun clearMadarAccountDetails() {
+        _madarAccountDetails.value = null
+    }
 
     fun loadMadarAccounts(
         principal: AdminPrincipal,
