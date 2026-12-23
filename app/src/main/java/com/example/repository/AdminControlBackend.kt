@@ -3,6 +3,7 @@ package com.example.repository
 import android.util.Log
 import com.example.BuildConfig
 import com.example.data.AdminInboxNotification
+import com.example.data.MadarAccountDetails
 import com.example.data.MadarAccountsResult
 import com.example.data.AdminUser
 import com.example.data.ConnectionErrorRecord
@@ -160,6 +161,26 @@ internal class AdminControlBackend(
             val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
                 ?: throw IllegalStateException("استجابة قائمة الحسابات غير صالحة.")
             MadarAccountsResult.fromJsonObject(root)
+        }
+    }
+
+    suspend fun getMadarAccountDetails(
+        accountType: String,
+        accountId: String
+    ): MadarAccountDetails {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بعرض تفاصيل الحساب.")
+        if (accountType !in setOf("parent", "student", "secretary") || accountId.isBlank()) {
+            throw IllegalArgumentException("نوع الحساب أو معرّفه غير صالح.")
+        }
+        val params = buildJsonObject {
+            put("p_account_type", accountType)
+            put("p_account_id", accountId.trim())
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_get_madar_account_details", params)
+            val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
+                ?: throw IllegalStateException("استجابة تفاصيل الحساب غير صالحة.")
+            MadarAccountDetails.fromJsonObject(root)
         }
     }
 
