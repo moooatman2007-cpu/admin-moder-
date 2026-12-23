@@ -3,6 +3,9 @@ package com.example.repository
 import android.util.Log
 import com.example.BuildConfig
 import com.example.data.AdminInboxNotification
+import com.example.data.MadarAccountDetails
+import com.example.data.TeacherDeletionPreview
+import com.example.data.MadarAccountsResult
 import com.example.data.AdminUser
 import com.example.data.ConnectionErrorRecord
 import com.example.data.Student
@@ -135,6 +138,122 @@ internal class AdminControlBackend(
                     throw Exception(obj["error"]?.jsonPrimitive?.contentOrNull ?: "فشل تحديث الاشتراك.")
                 }
             }
+        }
+    }
+
+
+    suspend fun getMadarAccounts(
+        accountType: String = "all",
+        status: String = "all",
+        search: String = "",
+        limit: Int = 100,
+        offset: Int = 0
+    ): MadarAccountsResult {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بعرض حسابات مدار.")
+        val params = buildJsonObject {
+            put("p_account_type", accountType)
+            put("p_status", status)
+            if (search.isBlank()) put("p_search", JsonNull) else put("p_search", search.trim())
+            put("p_limit", limit.coerceIn(1, 200))
+            put("p_offset", offset.coerceAtLeast(0))
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_list_madar_accounts", params)
+            val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
+                ?: throw IllegalStateException("استجابة قائمة الحسابات غير صالحة.")
+            MadarAccountsResult.fromJsonObject(root)
+        }
+    }
+
+    suspend fun previewTeacherDeletion(teacherId: String): TeacherDeletionPreview {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بمعاينة حذف المدرس.")
+        if (teacherId.isBlank()) throw IllegalArgumentException("معرّف المدرس غير صالح.")
+        val params = buildJsonObject { put("p_teacher_id", teacherId.trim()) }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_preview_teacher_deletion", params)
+            val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
+                ?: throw IllegalStateException("استجابة معاينة الحذف غير صالحة.")
+            TeacherDeletionPreview.fromJsonObject(root)
+        }
+    }
+    suspend fun getMadarAccountDetails(
+        accountType: String,
+        accountId: String
+    ): MadarAccountDetails {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بعرض تفاصيل الحساب.")
+        if (accountType !in setOf("parent", "student", "secretary") || accountId.isBlank()) {
+            throw IllegalArgumentException("نوع الحساب أو معرّفه غير صالح.")
+        }
+        val params = buildJsonObject {
+            put("p_account_type", accountType)
+            put("p_account_id", accountId.trim())
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_get_madar_account_details", params)
+            val root = jsonParser.parseToJsonElement(response.data) as? JsonObject
+                ?: throw IllegalStateException("استجابة تفاصيل الحساب غير صالحة.")
+            MadarAccountDetails.fromJsonObject(root)
+        }
+    }
+
+    suspend fun setSecretaryTeacherLinkStatus(
+        secretaryUserId: String,
+        ownerTeacherId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بتعديل ارتباطات السكرتارية.")
+        if (secretaryUserId.isBlank() || ownerTeacherId.isBlank()) {
+            throw IllegalArgumentException("معرّف السكرتير أو المدرس غير صالح.")
+        }
+        if (newStatus !in setOf("active", "revoked") || reason.trim().length < 4) {
+            throw IllegalArgumentException("الحالة أو سبب الإجراء غير صالح.")
+        }
+        val params = buildJsonObject {
+            put("p_secretary_user_id", secretaryUserId.trim())
+            put("p_owner_teacher_id", ownerTeacherId.trim())
+            put("p_new_status", newStatus)
+            put("p_reason", reason.trim())
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_set_secretary_teacher_link_status", params)
+            val raw = response.data.trim()
+            if (raw.startsWith("{")) {
+                val result = jsonParser.parseToJsonElement(raw) as? JsonObject
+                if (result?.get("success")?.jsonPrimitive?.booleanOrNull == false) {
+                    throw IllegalStateException(result["error"]?.jsonPrimitive?.contentOrNull ?: "تعذر تحديث ارتباط السكرتارية.")
+                }
+            }
+            true
+        }
+    }
+    suspend fun setMadarAccountStatus(
+        accountType: String,
+        accountId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بتعديل حسابات مدار.")
+        if (accountId.isBlank()) throw IllegalArgumentException("معرّف الحساب غير صالح.")
+        if (reason.trim().length < 4) throw IllegalArgumentException("سبب الإجراء مطلوب.")
+        val params = buildJsonObject {
+            put("p_account_type", accountType)
+            put("p_account_id", accountId.trim())
+            put("p_new_status", newStatus)
+            put("p_reason", reason.trim())
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_set_madar_account_status", params)
+            val raw = response.data.trim()
+            if (raw.startsWith("{")) {
+                val result = jsonParser.parseToJsonElement(raw) as? JsonObject
+                if (result?.get("success")?.jsonPrimitive?.booleanOrNull == false) {
+                    throw IllegalStateException(
+                        result["error"]?.jsonPrimitive?.contentOrNull ?: "تعذر تحديث حالة الحساب."
+                    )
+                }
+            }
+            true
         }
     }
 

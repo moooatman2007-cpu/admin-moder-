@@ -5,6 +5,8 @@ import com.example.BuildConfig
 import com.example.data.AdminAccountInfo
 import com.example.data.AdminInboxNotification
 import com.example.data.AdminUser
+import com.example.data.MadarAccountsResult
+import com.example.data.MadarAccountDetails
 import com.example.data.AuditLog
 import com.example.data.ConnectionErrorRecord
 import com.example.data.IndependentReviewResult
@@ -18,6 +20,7 @@ import com.example.data.SupportTicketReply
 import com.example.data.SystemHealthSnapshot
 import com.example.data.SystemSettingItem
 import com.example.data.Teacher
+import com.example.data.TeacherDeletionPreview
 import com.example.data.TeacherBroadcastLogItem
 import com.example.data.TeacherBroadcastResult
 import com.example.data.TeacherSubscription
@@ -71,6 +74,7 @@ interface IAdminRepository {
     suspend fun activateTeacher(teacherId: String, notes: String? = null) {}
     suspend fun rejectRequest(teacherId: String, reason: String?)
     suspend fun deleteTeacher(teacherId: String)
+    suspend fun previewTeacherDeletion(teacherId: String): TeacherDeletionPreview? = null
     suspend fun getTeacherById(teacherId: String): Teacher?
     suspend fun getTeachers(): List<Teacher>
     suspend fun getStudents(): List<Student>
@@ -129,6 +133,29 @@ interface IAdminRepository {
         sortOrder: Int,
         isActive: Boolean
     ) {}
+    suspend fun getMadarAccounts(
+        accountType: String = "all",
+        status: String = "all",
+        search: String = "",
+        limit: Int = 100,
+        offset: Int = 0
+    ): MadarAccountsResult = MadarAccountsResult()
+
+    suspend fun getMadarAccountDetails(
+        accountType: String,
+        accountId: String
+    ): MadarAccountDetails? = null
+
+    suspend fun setSecretaryTeacherLinkStatus(
+        secretaryUserId: String, ownerTeacherId: String, newStatus: String, reason: String
+    ): Boolean = false
+    suspend fun setMadarAccountStatus(
+        accountType: String,
+        accountId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean = false
+
     suspend fun getAdminUsers(): List<AdminUser> = emptyList()
     suspend fun upsertAdminUser(
         userId: String,
@@ -1197,6 +1224,31 @@ open class AdminRepository(
             status = "SUCCESS"
         )
     }
+
+    override suspend fun getMadarAccounts(
+        accountType: String,
+        status: String,
+        search: String,
+        limit: Int,
+        offset: Int
+    ): MadarAccountsResult = controlBackend.getMadarAccounts(accountType, status, search, limit, offset)
+
+    override suspend fun previewTeacherDeletion(teacherId: String): TeacherDeletionPreview =
+        controlBackend.previewTeacherDeletion(teacherId)
+    override suspend fun getMadarAccountDetails(
+        accountType: String,
+        accountId: String
+    ): MadarAccountDetails = controlBackend.getMadarAccountDetails(accountType, accountId)
+
+    override suspend fun setSecretaryTeacherLinkStatus(
+        secretaryUserId: String, ownerTeacherId: String, newStatus: String, reason: String
+    ): Boolean = controlBackend.setSecretaryTeacherLinkStatus(secretaryUserId, ownerTeacherId, newStatus, reason)
+    override suspend fun setMadarAccountStatus(
+        accountType: String,
+        accountId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean = controlBackend.setMadarAccountStatus(accountType, accountId, newStatus, reason)
 
     override suspend fun getAdminUsers(): List<AdminUser> = controlBackend.getAdminUsers()
 

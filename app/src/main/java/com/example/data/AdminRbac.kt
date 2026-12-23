@@ -71,7 +71,9 @@ enum class AdminPermission(
     AUDIT_READ("audit_read", "عرض سجل التدقيق"),
     ADMINS_MANAGE("admins_manage", "إدارة المشرفين والصلاحيات"),
     SETTINGS_MANAGE("settings_manage", "تعديل إعدادات النظام الحساسة"),
-    SYSTEM_HEALTH_READ("system_health_read", "مراقبة حالة النظام والاتصال");
+    SYSTEM_HEALTH_READ("system_health_read", "مراقبة حالة النظام والاتصال"),
+    SYSTEM_ACCOUNTS_READ("system_accounts_read", "عرض حسابات مدار الأربعة"),
+    SYSTEM_ACCOUNTS_WRITE("system_accounts_write", "إيقاف وإعادة تفعيل حسابات الأسرة والسكرتارية");
 
     companion object {
         fun fromKey(rawKey: String?): AdminPermission? {

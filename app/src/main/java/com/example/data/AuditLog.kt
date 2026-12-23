@@ -114,6 +114,7 @@ data class AuditLog(
             "SEND_TEACHER_BROADCAST" -> "إرسال إشعار جماعي للمدرسين"
             "REPLY_SUPPORT_TICKET", "UPDATE_SUPPORT_TICKET", "CLOSE_SUPPORT_TICKET" -> "إدارة تذكرة دعم فني"
             "VIEW_STUDENT_PII" -> "كشف بيانات طالب حساسة"
+            "ADMIN_ACCOUNT_STATUS_CHANGED" -> "تحديث حالة حساب مدار"
             "EXPORT_REPORT" -> "تصدير تقرير إداري"
             else -> action.ifBlank { "عملية إدارية" }
         }

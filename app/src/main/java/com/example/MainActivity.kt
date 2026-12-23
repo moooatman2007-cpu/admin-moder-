@@ -103,6 +103,7 @@ private val allControlDrawerDestinations = listOf(
     AdminNavDestination("dashboard", "لوحة القيادة", Icons.Default.Dashboard, "drawer_dashboard", "العمليات الأساسية"),
     AdminNavDestination("teachers", "إدارة المدرسين", Icons.Default.Group, "drawer_teachers", "العمليات الأساسية", setOf(AdminPermission.TEACHERS_READ)),
     AdminNavDestination("students", "إدارة الطلاب", Icons.Default.School, "drawer_students", "العمليات الأساسية", setOf(AdminPermission.STUDENTS_READ)),
+    AdminNavDestination("accounts", "حسابات مدار الأربعة", Icons.Default.Group, "drawer_accounts", "العمليات الأساسية", setOf(AdminPermission.SYSTEM_ACCOUNTS_READ)),
     AdminNavDestination("subscriptions", "إدارة الاشتراكات", Icons.Default.CardMembership, "drawer_subscriptions", "العمليات الأساسية", setOf(AdminPermission.SUBSCRIPTIONS_READ)),
     AdminNavDestination("plans", "إدارة الباقات", Icons.Default.Layers, "drawer_plans", "العمليات الأساسية", setOf(AdminPermission.PLANS_READ)),
     AdminNavDestination("payments", "المدفوعات والطلبات", Icons.Default.Payments, "drawer_payments", "العمليات الأساسية", setOf(AdminPermission.PAYMENTS_READ)),
@@ -352,7 +353,7 @@ class MainActivity : ComponentActivity() {
                                         navigateTopLevel("support")
                                         pendingDeepLinkState.value = null
                                     }
-                                    "notifications", "system_health", "students", "reports", "roles" -> {
+                                    "notifications", "system_health", "students", "accounts", "reports", "roles" -> {
                                         navigateTopLevel(target.route)
                                         pendingDeepLinkState.value = null
                                     }
@@ -677,6 +678,20 @@ class MainActivity : ComponentActivity() {
                                                         dashboardViewModel = dashboardViewModel,
                                                         opsViewModel = opsViewModel,
                                                         onBack = { navigateTopLevel("dashboard") }
+                                                    )
+                                                }
+                                                composable("accounts") {
+                                                    MadarAccountsScreen(
+                                                        dashboardViewModel = dashboardViewModel,
+                                                        opsViewModel = opsViewModel,
+                                                        onBack = { navigateTopLevel("dashboard") },
+                                                        onTeacherClick = { teacherId ->
+                                                            val teacher = (dashboardViewModel.uiState.value as? DashboardState.Success)
+                                                                ?.teachers
+                                                                ?.firstOrNull { it.id == teacherId }
+                                                            if (teacher != null) openTeacherDetails(teacher)
+                                                            else navigateTopLevel("teachers")
+                                                        }
                                                     )
                                                 }
                                                 composable("subscriptions") {
