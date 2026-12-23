@@ -40,6 +40,7 @@ fun TeacherDetailsScreen(
     var showAccountActionDialog by remember { mutableStateOf<String?>(null) }
     var showSubscriptionRequiredDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var deleteConfirmationText by remember { mutableStateOf("") }
     var isDeletingTeacher by remember { mutableStateOf(false) }
     var showRejectDialog by remember { mutableStateOf(false) }
     var rejectReason by remember { mutableStateOf("") }
@@ -265,6 +266,7 @@ fun TeacherDetailsScreen(
 
                         OutlinedButton(
                             onClick = {
+                deleteConfirmationText = ""
                 showDeleteDialog = true
                 viewModel?.loadTeacherDeletionPreview(teacher.id)
             },
@@ -734,6 +736,7 @@ fun TeacherDetailsScreen(
                 onDismissRequest = {
                     if (!isDeletingTeacher) {
                         showDeleteDialog = false
+                        deleteConfirmationText = ""
                         viewModel?.clearTeacherDeletionPreview()
                     }
                 },
@@ -762,9 +765,12 @@ fun TeacherDetailsScreen(
                                     )
                                 } else {
                                     Text(
-                                        "الحذف النهائي متوقف لحماية بيانات الطلاب والعائلات والسجلات المالية والتعليمية. لا يمكن تجاوز هذه الحماية.",
+                                        "الحذف النهائي غير متاح لهذا الحساب حسب شروط الأمان. راجع أسباب المنع والارتباطات التالية:",
                                         color = MaterialTheme.colorScheme.error
                                     )
+                                    deletionPreview.eligibilityReasons.forEach { reason ->
+                                        Text("• " + reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                    }
                                     deletionPreview.dependencies.forEach { dependency ->
                                         Card(shape = MaterialTheme.shapes.medium, border = CardDefaults.outlinedCardBorder()) {
                                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -774,6 +780,15 @@ fun TeacherDetailsScreen(
                                             }
                                         }
                                     }
+                                }
+                                if (deletionPreview.canDelete) {
+                                    OutlinedTextField(
+                                        value = deleteConfirmationText,
+                                        onValueChange = { deleteConfirmationText = it },
+                                        modifier = Modifier.fillMaxWidth().testTag("teacher_delete_name_confirmation"),
+                                        label = { Text("اكتب اسم المدرس لتأكيد الحذف") },
+                                        singleLine = true
+                                    )
                                 }
                                 deletionPreview.policy?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
@@ -799,12 +814,12 @@ fun TeacherDetailsScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            if (!isDeletingTeacher && deletionPreview?.canDelete == true && !isLoadingDeletionPreview) {
+                            if (!isDeletingTeacher && deletionPreview?.canDelete == true && !isLoadingDeletionPreview && deleteConfirmationText.trim() == teacher.full_name.trim()) {
                                 isDeletingTeacher = true
                                 coroutineScope.launch { viewModel?.deleteTeacher(teacher.id) }
                             }
                         },
-                        enabled = !isDeletingTeacher && !isLoadingDeletionPreview && deletionPreview?.canDelete == true,
+                        enabled = !isDeletingTeacher && !isLoadingDeletionPreview && deletionPreview?.canDelete == true && deleteConfirmationText.trim() == teacher.full_name.trim(),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                     ) {
                         Text(if (isDeletingTeacher) "جاري الحذف..." else if (deletionPreview?.canDelete == true) "تأكيد الحذف النهائي" else "الحذف غير متاح")
