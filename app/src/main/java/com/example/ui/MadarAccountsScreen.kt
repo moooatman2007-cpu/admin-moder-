@@ -53,6 +53,7 @@ fun MadarAccountsScreen(
     val canRead = principal?.has(AdminPermission.SYSTEM_ACCOUNTS_READ) == true
     val canWrite = principal?.has(AdminPermission.SYSTEM_ACCOUNTS_WRITE) == true
     var selectedType by remember { mutableStateOf("all") }
+    var selectedStatus by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
     var pendingAccount by remember { mutableStateOf<MadarAccount?>(null) }
     var detailsAccount by remember { mutableStateOf<MadarAccount?>(null) }
@@ -60,7 +61,7 @@ fun MadarAccountsScreen(
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(canRead, principal?.userId) {
-        if (canRead && principal != null) opsViewModel.loadMadarAccounts(principal)
+        if (canRead && principal != null) opsViewModel.loadMadarAccounts(principal, status = selectedStatus)
     }
     LaunchedEffect(statusMessage) {
         val message = statusMessage ?: return@LaunchedEffect
@@ -99,7 +100,7 @@ fun MadarAccountsScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { principal?.let { opsViewModel.loadMadarAccounts(it, selectedType, search = search) } },
+                        onClick = { principal?.let { opsViewModel.loadMadarAccounts(it, selectedType, status = selectedStatus, search = search) } },
                         enabled = !isBusy,
                         modifier = Modifier.testTag("madar_accounts_refresh")
                     ) { Icon(Icons.Default.Refresh, contentDescription = "تحديث الحسابات") }
@@ -135,6 +136,30 @@ fun MadarAccountsScreen(
                     OutlinedTextField(value = search, onValueChange = { search = it },
                         modifier = Modifier.fillMaxWidth().testTag("madar_accounts_search"),
                         label = { Text("ابحث بالاسم أو البريد أو الهاتف") }, singleLine = true)
+                }
+                item {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "all" to "كل الحالات",
+                            "active" to "نشط",
+                            "pending" to "قيد المراجعة",
+                            "suspended" to "موقوف",
+                            "archived" to "مؤرشف",
+                            "revoked" to "ملغي"
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = selectedStatus == key,
+                                onClick = {
+                                    selectedStatus = key
+                                    principal?.let {
+                                        opsViewModel.loadMadarAccounts(it, selectedType, status = key, search = search)
+                                    }
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
                 }
                 item {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
