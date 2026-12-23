@@ -51,6 +51,7 @@ data class TeacherDeletionPreview(
     val dependencyTableCount: Int,
     val totalLinkedRows: Long,
     val dependencies: List<TeacherDeletionDependency>,
+    val eligibilityReasons: List<String>,
     val policy: String?
 ) {
     companion object {
@@ -63,6 +64,9 @@ data class TeacherDeletionPreview(
                 ?.mapNotNull { it as? JsonObject }
                 ?.map(TeacherDeletionDependency::fromJsonObject)
                 .orEmpty()
+            val reasons = (root["eligibility_reasons"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+                .orEmpty()
             return TeacherDeletionPreview(
                 teacherId = text(teacher, "id").orEmpty(),
                 teacherName = text(teacher, "full_name").orEmpty(),
@@ -73,6 +77,7 @@ data class TeacherDeletionPreview(
                 dependencyTableCount = (root["dependency_table_count"] as? JsonPrimitive)?.intOrNull ?: rows.size,
                 totalLinkedRows = (root["total_linked_rows"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: rows.sumOf { it.count },
                 dependencies = rows,
+                eligibilityReasons = reasons,
                 policy = text(root, "policy")
             )
         }
