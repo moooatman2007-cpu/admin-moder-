@@ -1,0 +1,195 @@
+-- Initial parent, family-student and secretary relationship details RPC.
+
+-- Admin details for parent, family-student and secretary accounts.
+-- Read-only RPC: exposes only relationship and account fields required by the admin UI.
+
+CREATE OR REPLACE FUNCTION public.admin_get_madar_account_details(
+    p_account_type text,
+    p_account_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+    v_type text := lower(btrim(coalesce(p_account_type, '')));
+    v_result jsonb;
+BEGIN
+    IF NOT public.has_admin_permission('system_accounts_read') THEN
+        RAISE EXCEPTION 'Unauthorized: system_accounts_read required' USING ERRCODE = '42501';
+    END IF;
+
+    IF p_account_id IS NULL THEN
+        RAISE EXCEPTION 'Account id is required' USING ERRCODE = '22023';
+    END IF;
+
+    IF v_type = 'parent' THEN
+        SELECT jsonb_build_object(
+            'account', jsonb_build_object(
+                'id', pp.id, 'account_type', 'parent', 'full_name', pp.full_name,
+                'email', coalesce(nullif(pp.email, ''), au.email),
+                'phone', coalesce(nullif(pp.phone, ''), au.phone),
+                'status', pp.status, 'created_at', pp.created_at
+            ),
+            'summary', jsonb_build_object(
+                'children_count', count(DISTINCT psl.family_student_id),
+                'active_children_count', count(DISTINCT psl.family_student_id)
+                    FILTER (WHERE psl.status = 'active' AND fs.status = 'active'),
+                'linked_teachers_count', count(DISTINCT stl.teacher_id)
+                    FILTER (WHERE stl.status = 'active')
+            ),
+            'relationships', coalesce((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'kind', 'student', 'id', child.id, 'full_name', child.display_name,
+                        'status', child.status,
+                        'detail', coalesce(child.relationship, 'صلة القرابة غير محددة'),
+                        'secondary', coalesce(child.teacher_names, 'لا يوجد مدرسون مرتبطون حالياً')
+                    ) ORDER BY child.display_name
+                )
+                FROM (
+                    SELECT DISTINCT fs.id, fs.display_name, fs.status, psl.relationship,
+                        (
+                            SELECT string_agg(DISTINCT t.full_name, '، ' ORDER BY t.full_name)
+                            FROM public.student_teacher_links stl2
+                            JOIN public.teachers t ON t.id = stl2.teacher_id
+                            WHERE stl2.family_student_id = fs.id AND stl2.status = 'active'
+                        ) AS teacher_names
+                    FROM public.parent_student_links psl
+                    JOIN public.family_students fs ON fs.id = psl.family_student_id
+                    WHERE psl.parent_id = pp.id
+                ) child
+            ), '[]'::jsonb)
+        )
+        INTO v_result
+        FROM public.parent_profiles pp
+        JOIN auth.users au ON au.id = pp.id
+        LEFT JOIN public.parent_student_links psl ON psl.parent_id = pp.id
+        LEFT JOIN public.family_students fs ON fs.id = psl.family_student_id
+        LEFT JOIN public.student_teacher_links stl
+            ON stl.family_student_id = fs.id AND stl.status = 'active'
+        WHERE pp.id = p_account_id
+        GROUP BY pp.id, pp.full_name, pp.email, pp.phone, pp.status, pp.created_at, au.email, au.phone;
+
+    ELSIF v_type = 'student' THEN
+        SELECT jsonb_build_object(
+            'account', jsonb_build_object(
+                'id', fs.id, 'account_type', 'student', 'full_name', fs.display_name,
+                'email', au.email, 'phone', au.phone, 'status', fs.status,
+                'created_at', fs.created_at
+            ),
+            'summary', jsonb_build_object(
+                'parents_count', (
+                    SELECT count(DISTINCT psl.parent_id)
+                    FROM public.parent_student_links psl
+                    WHERE psl.family_student_id = fs.id AND psl.status = 'active'
+                ),
+                'teachers_count', (
+                    SELECT count(DISTINCT stl.teacher_id)
+                    FROM public.student_teacher_links stl
+                    WHERE stl.family_student_id = fs.id AND stl.status = 'active'
+                )
+            ),
+            'relationships', coalesce((
+                SELECT jsonb_agg(rel.item ORDER BY rel.sort_order, rel.full_name)
+                FROM (
+                    SELECT 1 AS sort_order, pp.full_name,
+                        jsonb_build_object(
+                            'kind', 'parent', 'id', pp.id, 'full_name', pp.full_name,
+                            'status', psl.status, 'detail', coalesce(psl.relationship, 'ولي أمر'),
+                            'secondary', concat(
+                                CASE WHEN psl.is_primary THEN 'ولي الأمر الأساسي' ELSE 'ولي أمر مرتبط' END,
+                                CASE WHEN psl.can_view_payments THEN ' • يمكنه عرض المدفوعات' ELSE '' END
+                            )
+                        ) AS item
+                    FROM public.parent_student_links psl
+                    JOIN public.parent_profiles pp ON pp.id = psl.parent_id
+                    WHERE psl.family_student_id = fs.id
+                    UNION ALL
+                    SELECT 2 AS sort_order, t.full_name,
+                        jsonb_build_object(
+                            'kind', 'teacher', 'id', t.id, 'full_name', t.full_name,
+                            'status', stl.status, 'detail', coalesce(s.student_code, 'ارتباط مدرسي'),
+                            'secondary', coalesce(s.full_name, 'سجل الطالب لدى المدرس')
+                        ) AS item
+                    FROM public.student_teacher_links stl
+                    JOIN public.teachers t ON t.id = stl.teacher_id
+                    LEFT JOIN public.students s ON s.id = stl.teacher_student_id
+                    WHERE stl.family_student_id = fs.id
+                ) rel
+            ), '[]'::jsonb)
+        )
+        INTO v_result
+        FROM public.family_students fs
+        LEFT JOIN auth.users au ON au.id = fs.student_user_id
+        WHERE fs.id = p_account_id;
+
+    ELSIF v_type = 'secretary' THEN
+        WITH secretary_relationships AS (
+            SELECT ts.owner_teacher_id AS teacher_id, ts.status, ts.permissions, ts.created_at
+            FROM public.teacher_secretaries ts
+            WHERE ts.secretary_user_id = p_account_id
+            UNION ALL
+            SELECT o.owner_teacher_id AS teacher_id, om.status, om.permissions, om.created_at
+            FROM public.organization_members om
+            JOIN public.organizations o ON o.id = om.organization_id
+            WHERE om.teacher_id = p_account_id AND om.role = 'secretary'
+        ),
+        unique_relationships AS (
+            SELECT teacher_id,
+                CASE WHEN bool_or(status = 'active') THEN 'active'
+                     WHEN bool_or(status IN ('invited','pending')) THEN 'pending'
+                     ELSE 'revoked' END AS status,
+                jsonb_agg(DISTINCT permissions) AS permissions,
+                min(created_at) AS created_at
+            FROM secretary_relationships
+            GROUP BY teacher_id
+        )
+        SELECT jsonb_build_object(
+            'account', jsonb_build_object(
+                'id', au.id, 'account_type', 'secretary',
+                'full_name', coalesce(
+                    nullif(btrim(au.raw_user_meta_data ->> 'full_name'), ''),
+                    nullif(split_part(coalesce(au.email, ''), '@', 1), ''),
+                    'سكرتارية مدار'
+                ),
+                'email', au.email, 'phone', au.phone,
+                'status', CASE WHEN bool_or(ur.status = 'active') THEN 'active'
+                    WHEN bool_or(ur.status = 'pending') THEN 'pending' ELSE 'revoked' END,
+                'created_at', min(ur.created_at)
+            ),
+            'summary', jsonb_build_object(
+                'teachers_count', count(DISTINCT ur.teacher_id),
+                'active_links_count', count(DISTINCT ur.teacher_id) FILTER (WHERE ur.status = 'active')
+            ),
+            'relationships', coalesce(jsonb_agg(
+                jsonb_build_object(
+                    'kind', 'teacher', 'id', t.id, 'full_name', t.full_name,
+                    'status', ur.status, 'detail', 'مدرس مرتبط',
+                    'secondary', coalesce(ur.permissions::text, 'الصلاحيات غير محددة')
+                ) ORDER BY t.full_name
+            ) FILTER (WHERE t.id IS NOT NULL), '[]'::jsonb)
+        )
+        INTO v_result
+        FROM auth.users au
+        JOIN unique_relationships ur ON true
+        LEFT JOIN public.teachers t ON t.id = ur.teacher_id
+        WHERE au.id = p_account_id
+        GROUP BY au.id, au.raw_user_meta_data, au.email, au.phone;
+
+    ELSE
+        RAISE EXCEPTION 'Account details are available for parent, student, and secretary accounts only'
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF v_result IS NULL THEN
+        RAISE EXCEPTION 'Account not found' USING ERRCODE = 'P0002';
+    END IF;
+    RETURN v_result;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.admin_get_madar_account_details(text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_get_madar_account_details(text, uuid) TO authenticated;
