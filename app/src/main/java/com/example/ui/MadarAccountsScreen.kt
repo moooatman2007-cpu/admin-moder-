@@ -228,6 +228,7 @@ fun MadarAccountsScreen(
             account = selectedDetailsAccount,
             details = accountDetails?.takeIf { it.id == selectedDetailsAccount.id },
             isLoading = isLoadingDetails,
+            canWrite = canWrite,
             onSecretaryLinkAction = { relation, targetStatus ->
                 pendingSecretaryLink = relation to targetStatus
                 secretaryLinkReason = ""
@@ -380,6 +381,7 @@ private fun MadarAccountDetailsDialog(
     account: MadarAccount,
     details: MadarAccountDetails?,
     isLoading: Boolean,
+    canWrite: Boolean,
     onSecretaryLinkAction: (MadarAccountRelationship, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -459,7 +461,7 @@ private fun MadarAccountDetailsDialog(
                                             Text(it, style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        if (account.type == MadarAccountType.SECRETARY) {
+                                        if (account.type == MadarAccountType.SECRETARY && canWrite) {
                                             val currentStatus = relation.status.lowercase()
                                             val targetStatus = if (currentStatus == "active") "revoked" else "active"
                                             OutlinedButton(
