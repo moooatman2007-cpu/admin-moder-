@@ -3,6 +3,7 @@ package com.example
 import com.example.data.MadarAccount
 import com.example.data.MadarAccountType
 import com.example.data.MadarAccountDetails
+import com.example.data.TeacherDeletionPreview
 import com.example.data.MadarAccountsResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -128,6 +129,52 @@ class MadarAccountModelTest {
         assertEquals("تفعيل الحساب", account("parent", "pending").actionLabel)
         assertEquals("إيقاف الحساب", account("student", "active").actionLabel)
         assertEquals("إعادة التفعيل", account("student", "archived").actionLabel)
+    }
+
+    @Test
+    fun parses_teacher_deletion_preview_and_blocks_when_dependencies_exist() {
+        val preview = TeacherDeletionPreview.fromJsonObject(
+            Json.parseToJsonElement(
+                """
+                {
+                  "teacher": {"id":"teacher-1","full_name":"مدرس","account_status":"active"},
+                  "can_delete": false,
+                  "dependency_table_count": 2,
+                  "total_linked_rows": 7,
+                  "dependencies": [
+                    {"schema":"public","table":"students","constraint":"students_teacher_id_fkey","count":5},
+                    {"schema":"public","table":"subscription_receipts","constraint":"receipts_teacher_id_fkey","count":2}
+                  ],
+                  "policy":"الحذف يحتاج إلى عدم وجود سجلات مرتبطة"
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        assertEquals("teacher-1", preview.teacherId)
+        assertFalse(preview.canDelete)
+        assertEquals(2, preview.dependencyTableCount)
+        assertEquals(7L, preview.totalLinkedRows)
+        assertEquals(listOf("طلاب المدرس", "السجلات المالية والاشتراكات"), preview.dependencies.map { it.displayName })
+    }
+
+    @Test
+    fun allows_delete_preview_only_when_dependency_scan_is_empty() {
+        val preview = TeacherDeletionPreview.fromJsonObject(
+            Json.parseToJsonElement(
+                """
+                {
+                  "teacher": {"id":"teacher-2","full_name":"مدرس"},
+                  "can_delete": true,
+                  "dependency_table_count": 0,
+                  "total_linked_rows": 0,
+                  "dependencies": []
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        assertTrue(preview.canDelete)
+        assertEquals(0, preview.totalLinkedRows)
+        assertTrue(preview.dependencies.isEmpty())
     }
 
     private fun account(type: String,status: String): MadarAccount =
