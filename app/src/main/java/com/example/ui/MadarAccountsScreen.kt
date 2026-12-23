@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AdminPermission
 import com.example.data.MadarAccount
 import com.example.data.MadarAccountDetails
+import com.example.data.MadarAccountRelationship
 import com.example.data.MadarAccountType
 import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusDangerFg
@@ -57,6 +58,8 @@ fun MadarAccountsScreen(
     var search by remember { mutableStateOf("") }
     var pendingAccount by remember { mutableStateOf<MadarAccount?>(null) }
     var detailsAccount by remember { mutableStateOf<MadarAccount?>(null) }
+    var pendingSecretaryLink by remember { mutableStateOf<Pair<MadarAccountRelationship, String>?>(null) }
+    var secretaryLinkReason by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
 
@@ -225,6 +228,10 @@ fun MadarAccountsScreen(
             account = selectedDetailsAccount,
             details = accountDetails?.takeIf { it.id == selectedDetailsAccount.id },
             isLoading = isLoadingDetails,
+            onSecretaryLinkAction = { relation, targetStatus ->
+                pendingSecretaryLink = relation to targetStatus
+                secretaryLinkReason = ""
+            },
             onDismiss = {
                 detailsAccount = null
                 opsViewModel.clearMadarAccountDetails()
@@ -257,6 +264,40 @@ fun MadarAccountsScreen(
                 ) { Text("تأكيد الإجراء") }
             },
             dismissButton = { TextButton(onClick = { pendingAccount = null }) { Text("إلغاء") } }
+        )
+    }
+
+    pendingSecretaryLink?.let { pending ->
+        val selectedSecretary = detailsAccount
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) pendingSecretaryLink = null },
+            title = { Text(if (pending.second == "revoked") "إيقاف ارتباط السكرتير" else "إعادة تفعيل ارتباط السكرتير") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("المدرس: " + pending.first.fullName)
+                    Text("سيؤثر هذا الإجراء على ارتباط السكرتير بهذا المدرس فقط، ولن يغيّر ارتباطاته مع المدرسين الآخرين.")
+                    OutlinedTextField(
+                        value = secretaryLinkReason, onValueChange = { secretaryLinkReason = it },
+                        modifier = Modifier.fillMaxWidth().testTag("secretary_link_action_reason"),
+                        label = { Text("سبب الإجراء (إلزامي)") }, minLines = 2
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = selectedSecretary
+                        pendingSecretaryLink = null
+                        if (target != null) principal?.let {
+                            opsViewModel.changeSecretaryTeacherLinkStatus(
+                                it, target.id, pending.first.id, pending.second, secretaryLinkReason
+                            )
+                        }
+                    },
+                    enabled = canWrite && secretaryLinkReason.trim().length >= 4 && !isBusy
+                ) { Text("تأكيد الإجراء") }
+            },
+            dismissButton = { TextButton(onClick = { pendingSecretaryLink = null }, enabled = !isBusy) { Text("إلغاء") } }
         )
     }
 }
@@ -321,9 +362,9 @@ private fun MadarAccountCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(onClick = onOpenDetails, modifier = Modifier.weight(1f)) {
-                        Text("عرض التفاصيل")
+                        Text(if (account.type == MadarAccountType.SECRETARY) "إدارة ارتباطات المدرسين" else "عرض التفاصيل")
                     }
-                    if (canWrite) {
+                    if (canWrite && account.type != MadarAccountType.SECRETARY) {
                         Button(onClick = onChangeStatus, modifier = Modifier.weight(1f)) {
                             Text(account.actionLabel)
                         }
@@ -339,6 +380,7 @@ private fun MadarAccountDetailsDialog(
     account: MadarAccount,
     details: MadarAccountDetails?,
     isLoading: Boolean,
+    onSecretaryLinkAction: (MadarAccountRelationship, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -416,6 +458,25 @@ private fun MadarAccountDetailsDialog(
                                         relation.secondary?.takeUnless { it.startsWith("[") }?.let {
                                             Text(it, style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (account.type == MadarAccountType.SECRETARY) {
+                                            val currentStatus = relation.status.lowercase()
+                                            val targetStatus = if (currentStatus == "active") "revoked" else "active"
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onSecretaryLinkAction(
+                                                        relation,
+                                                        if (currentStatus == "pending" || currentStatus == "invited") "revoked" else targetStatus
+                                                    )
+                                                },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(when (currentStatus) {
+                                                    "active" -> "إيقاف ارتباط هذا المدرس فقط"
+                                                    "pending", "invited" -> "إلغاء الدعوة لهذا المدرس"
+                                                    else -> "إعادة تفعيل الارتباط بهذا المدرس"
+                                                })
+                                            }
                                         }
                                     }
                                 }
