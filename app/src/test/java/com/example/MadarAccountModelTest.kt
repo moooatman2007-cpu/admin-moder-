@@ -98,6 +98,38 @@ class MadarAccountModelTest {
         assertEquals(listOf("parent", "teacher"), student.relationships.map { it.kind })
     }
 
+    @Test
+    fun parses_secretary_teacher_relationships_and_scoped_status_labels() {
+        val details = MadarAccountDetails.fromJsonObject(
+            Json.parseToJsonElement(
+                """
+                {
+                  "account": {"id":"secretary-1","account_type":"secretary","full_name":"سكرتير","status":"active"},
+                  "summary": {"teachers_count":2,"active_links_count":1},
+                  "relationships": [
+                    {"kind":"teacher","id":"teacher-1","full_name":"مدرس نشط","status":"active","detail":"ارتباط خاص بهذا المدرس","secondary":"صلاحيات مخصصة لهذا المدرس"},
+                    {"kind":"teacher","id":"teacher-2","full_name":"مدرس موقوف","status":"revoked","detail":"ارتباط خاص بهذا المدرس"}
+                  ]
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        assertEquals(MadarAccountType.SECRETARY, details.accountType)
+        assertEquals(2, details.summary["teachers_count"])
+        assertEquals(1, details.summary["active_links_count"])
+        assertEquals("teacher-1", details.relationships.first().id)
+        assertEquals("نشط", details.relationships.first().statusLabel)
+        assertEquals("ملغي", details.relationships.last().statusLabel)
+        assertEquals(2, details.relationships.size)
+    }
+
+    @Test
+    fun labels_pending_accounts_as_activation_not_reactivation() {
+        assertEquals("تفعيل الحساب", account("parent", "pending").actionLabel)
+        assertEquals("إيقاف الحساب", account("student", "active").actionLabel)
+        assertEquals("إعادة التفعيل", account("student", "archived").actionLabel)
+    }
+
     private fun account(type: String,status: String): MadarAccount =
         MadarAccount("id-1",MadarAccountType.fromKey(type),"اسم",null,null,status,null)
 }
