@@ -37,7 +37,7 @@ data class MadarAccount(
         get() = when (type) {
             MadarAccountType.PARENT -> if (isActive) "suspended" else "active"
             MadarAccountType.STUDENT -> if (isActive) "archived" else "active"
-            MadarAccountType.SECRETARY -> if (isActive) "revoked" else "active"
+            MadarAccountType.SECRETARY -> status
             MadarAccountType.TEACHER -> status
         }
     val actionLabel: String
@@ -45,7 +45,7 @@ data class MadarAccount(
             isActive -> "إيقاف الحساب"
             status.equals("pending", true) || status.equals("invited", true) ||
                 status.equals("new", true) || status.equals("submitted", true) -> "تفعيل الحساب"
-            type == MadarAccountType.SECRETARY -> "إعادة تفعيل الارتباط"
+            type == MadarAccountType.SECRETARY -> "إدارة ارتباطات المدرسين"
             else -> "إعادة التفعيل"
         }
     val statusLabelAr: String
