@@ -184,6 +184,37 @@ internal class AdminControlBackend(
         }
     }
 
+    suspend fun setSecretaryTeacherLinkStatus(
+        secretaryUserId: String,
+        ownerTeacherId: String,
+        newStatus: String,
+        reason: String
+    ): Boolean {
+        if (!checkIsAdmin()) throw Exception("غير مصرح لك بتعديل ارتباطات السكرتارية.")
+        if (secretaryUserId.isBlank() || ownerTeacherId.isBlank()) {
+            throw IllegalArgumentException("معرّف السكرتير أو المدرس غير صالح.")
+        }
+        if (newStatus !in setOf("active", "revoked") || reason.trim().length < 4) {
+            throw IllegalArgumentException("الحالة أو سبب الإجراء غير صالح.")
+        }
+        val params = buildJsonObject {
+            put("p_secretary_user_id", secretaryUserId.trim())
+            put("p_owner_teacher_id", ownerTeacherId.trim())
+            put("p_new_status", newStatus)
+            put("p_reason", reason.trim())
+        }
+        return withTimeout(timeoutMs) {
+            val response = clientProvider().postgrest.rpc("admin_set_secretary_teacher_link_status", params)
+            val raw = response.data.trim()
+            if (raw.startsWith("{")) {
+                val result = jsonParser.parseToJsonElement(raw) as? JsonObject
+                if (result?.get("success")?.jsonPrimitive?.booleanOrNull == false) {
+                    throw IllegalStateException(result["error"]?.jsonPrimitive?.contentOrNull ?: "تعذر تحديث ارتباط السكرتارية.")
+                }
+            }
+            true
+        }
+    }
     suspend fun setMadarAccountStatus(
         accountType: String,
         accountId: String,
