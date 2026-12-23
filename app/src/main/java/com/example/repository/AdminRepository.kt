@@ -6,6 +6,7 @@ import com.example.data.AdminAccountInfo
 import com.example.data.AdminInboxNotification
 import com.example.data.AdminUser
 import com.example.data.MadarAccountsResult
+import com.example.data.MadarAccountDetails
 import com.example.data.AuditLog
 import com.example.data.ConnectionErrorRecord
 import com.example.data.IndependentReviewResult
@@ -137,6 +138,11 @@ interface IAdminRepository {
         limit: Int = 100,
         offset: Int = 0
     ): MadarAccountsResult = MadarAccountsResult()
+
+    suspend fun getMadarAccountDetails(
+        accountType: String,
+        accountId: String
+    ): MadarAccountDetails? = null
 
     suspend fun setMadarAccountStatus(
         accountType: String,
@@ -1221,6 +1227,11 @@ open class AdminRepository(
         limit: Int,
         offset: Int
     ): MadarAccountsResult = controlBackend.getMadarAccounts(accountType, status, search, limit, offset)
+
+    override suspend fun getMadarAccountDetails(
+        accountType: String,
+        accountId: String
+    ): MadarAccountDetails = controlBackend.getMadarAccountDetails(accountType, accountId)
 
     override suspend fun setMadarAccountStatus(
         accountType: String,
