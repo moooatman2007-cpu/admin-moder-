@@ -23,6 +23,7 @@ import com.example.data.Student
 import com.example.data.SubscriptionPaymentRequest
 import com.example.data.SubscriptionPlan
 import com.example.data.Teacher
+import com.example.data.TeacherDeletionPreview
 import com.example.data.TeacherSubscription
 import com.example.data.formatCurrencyEgp
 import com.example.data.parseInstantFlexible
@@ -66,6 +67,13 @@ class DashboardViewModel(
 
     private val _mutationState = MutableStateFlow<MutationState>(MutationState.Idle)
     val mutationState = _mutationState.asStateFlow()
+
+    private val _teacherDeletionPreview = MutableStateFlow<TeacherDeletionPreview?>(null)
+    val teacherDeletionPreview = _teacherDeletionPreview.asStateFlow()
+    private val _isLoadingTeacherDeletionPreview = MutableStateFlow(false)
+    val isLoadingTeacherDeletionPreview = _isLoadingTeacherDeletionPreview.asStateFlow()
+    private val _teacherDeletionPreviewError = MutableStateFlow<String?>(null)
+    val teacherDeletionPreviewError = _teacherDeletionPreviewError.asStateFlow()
 
     private val _auditLogsState = MutableStateFlow<AuditLogsState>(AuditLogsState.Loading)
     val auditLogsState = _auditLogsState.asStateFlow()
@@ -1234,6 +1242,28 @@ class DashboardViewModel(
         }
     }
 
+    fun loadTeacherDeletionPreview(teacherId: String) {
+        _teacherDeletionPreview.value = null
+        _teacherDeletionPreviewError.value = null
+        _isLoadingTeacherDeletionPreview.value = true
+        viewModelScope.launch {
+            try {
+                _teacherDeletionPreview.value = repository.previewTeacherDeletion(teacherId)
+                    ?: throw IllegalStateException("خدمة معاينة حذف المدرس غير متاحة.")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _teacherDeletionPreviewError.value = e.message ?: "تعذر تحميل معاينة الحذف."
+            } finally {
+                _isLoadingTeacherDeletionPreview.value = false
+            }
+        }
+    }
+
+    fun clearTeacherDeletionPreview() {
+        _teacherDeletionPreview.value = null
+        _teacherDeletionPreviewError.value = null
+        _isLoadingTeacherDeletionPreview.value = false
+    }
     suspend fun deleteTeacher(teacherId: String) {
         if (_mutationState.value is MutationState.Loading) {
             Log.w(TAG, "Mutation already in progress, ignoring duplicate delete request")
