@@ -40,7 +40,14 @@ data class MadarAccount(
             MadarAccountType.SECRETARY -> if (isActive) "revoked" else "active"
             MadarAccountType.TEACHER -> status
         }
-    val actionLabel: String get() = if (isActive) "إيقاف الحساب" else "إعادة التفعيل"
+    val actionLabel: String
+        get() = when {
+            isActive -> "إيقاف الحساب"
+            status.equals("pending", true) || status.equals("invited", true) ||
+                status.equals("new", true) || status.equals("submitted", true) -> "تفعيل الحساب"
+            type == MadarAccountType.SECRETARY -> "إعادة تفعيل الارتباط"
+            else -> "إعادة التفعيل"
+        }
     val statusLabelAr: String
         get() = when (status.trim().lowercase()) {
             "active", "approved" -> "نشط"
