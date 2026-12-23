@@ -116,6 +116,42 @@ class AdminOperationsViewModel(
     }
 
 
+    fun changeSecretaryTeacherLinkStatus(
+        principal: AdminPrincipal,
+        secretaryUserId: String,
+        ownerTeacherId: String,
+        newStatus: String,
+        reason: String
+    ) {
+        if (!principal.has(AdminPermission.SYSTEM_ACCOUNTS_WRITE)) {
+            _statusMessage.value = "لا تملك صلاحية تعديل ارتباطات السكرتارية."
+            return
+        }
+        if (reason.trim().length < 4) {
+            _statusMessage.value = "اكتب سبباً واضحاً للإجراء."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repository.setSecretaryTeacherLinkStatus(secretaryUserId, ownerTeacherId, newStatus, reason.trim())
+                _statusMessage.value = if (newStatus == "revoked") {
+                    "تم إيقاف ارتباط السكرتير بهذا المدرس فقط."
+                } else {
+                    "تمت إعادة تفعيل ارتباط السكرتير بهذا المدرس."
+                }
+                _madarAccountDetails.value = repository.getMadarAccountDetails("secretary", secretaryUserId)
+                _madarAccounts.value = repository.getMadarAccounts(
+                    accountType = accountTypeFilter, status = accountStatusFilter,
+                    search = accountSearchFilter, limit = 100, offset = 0
+                )
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "تعذر تحديث ارتباط السكرتارية."
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
     fun loadMadarAccountDetails(principal: AdminPrincipal, account: MadarAccount) {
         if (!principal.has(AdminPermission.SYSTEM_ACCOUNTS_READ)) {
             _statusMessage.value = "لا تملك صلاحية عرض تفاصيل الحساب."
