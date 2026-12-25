@@ -20,6 +20,15 @@ const VALID_DELETABLE_STATUSES = [
 ];
 const VALID_PENDING_STATUSES = VALID_DELETABLE_STATUSES;
 
+export function canDeleteTeacherAccountStatus(
+  accountStatus: unknown,
+  hasVerifiedDeletionRequest: boolean
+): boolean {
+  const normalized = typeof accountStatus === "string" ? accountStatus.trim().toLowerCase() : "";
+  return VALID_DELETABLE_STATUSES.includes(normalized) ||
+    (normalized === "suspended" && hasVerifiedDeletionRequest);
+}
+
 // Disallowed subscription statuses indicating the teacher has used or is using the system
 const FORBIDDEN_SUBSCRIPTION_STATUSES = [
   "active",
@@ -457,16 +466,41 @@ export async function handleTeacherDeletion(
       );
     }
 
-    // 7. Enforce Strict Deletion Policy: Only unstarted (pending or rejected) registration requests can be deleted
+    // 7. A suspended account is eligible only when the owner verified a self-service
+    // deletion request by email OTP. All subscription/FK checks below remain mandatory.
     const accountStatus = (teacher.account_status || "").trim().toLowerCase();
     const subscriptionStatus = (teacher.subscription_status || "").trim().toLowerCase();
+    let verifiedDeletionRequestId: string | null = null;
 
-    if (!accountStatus || !VALID_DELETABLE_STATUSES.includes(accountStatus)) {
+    if (accountStatus === "suspended") {
+      const { data: deletionRequest, error: deletionRequestError } = await supabaseAdmin
+        .from("teacher_account_deletion_requests")
+        .select("id")
+        .eq("teacher_id", teacherId)
+        .eq("request_source", "privacy_web")
+        .or("status.eq.requested,status.eq.reviewing")
+        .limit(1)
+        .maybeSingle();
+
+      if (deletionRequestError) {
+        console.error("Verified teacher deletion request lookup failed:", deletionRequestError.message);
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: "تعذر التحقق من طلب حذف الحساب الموثّق. تم إيقاف الحذف لحماية الحساب."
+          }),
+          { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      verifiedDeletionRequestId = typeof deletionRequest?.id === "string" ? deletionRequest.id : null;
+    }
+
+    if (!canDeleteTeacherAccountStatus(accountStatus, Boolean(verifiedDeletionRequestId))) {
       const displayStatus = teacher.account_status || "غير محددة";
       return new Response(
         JSON.stringify({
           success: false,
-          error: `لا يمكن حذف هذا الحساب لأن حالته ("${displayStatus}") غير مؤهلة للحذف المباشر. يُسمح بالحذف النهائي فقط للطلبات المعلقة أو المرفوضة التي لم تبدأ بالعمل.`
+          error: `لا يمكن حذف هذا الحساب لأن حالته ("${displayStatus}") غير مؤهلة للحذف المباشر. الحساب المعلّق لا يُقبل إلا بطلب حذف موثّق ومفتوح من صاحبه.`
         }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
@@ -965,13 +999,31 @@ export async function handleTeacherDeletion(
       );
     }
 
+    let deletionRequestCompleted = true;
+    if (verifiedDeletionRequestId) {
+      const completionNote = `حُذف حساب Auth وسجل المدرس بعد تحقق طلب الحذف بالبريد الإلكتروني، واجتياز فحص الاشتراك والتبعيات دون العثور على سجلات مترابطة؛ مرجع عملية الإدارة: ${operationId}.`;
+      const { data: requestCompletion, error: requestCompletionError } = await supabaseCaller.rpc(
+        "admin_process_teacher_deletion_request",
+        {
+          p_request_id: verifiedDeletionRequestId,
+          p_action: "complete",
+          p_retention_summary: completionNote
+        }
+      );
+      if (requestCompletionError || requestCompletion?.success === false) {
+        deletionRequestCompleted = false;
+        console.error("Teacher account was deleted but the deletion request audit close-out failed:", requestCompletionError?.message ?? "RPC returned unsuccessful result");
+      }
+    }
+
     return new Response(
       JSON.stringify({
         success: true,
-        message: "تم حذف حساب المدرس وبياناته نهائياً بنجاح.",
+        message: "تم حذف حساب المدرس بعد اجتياز فحص الاشتراك والتبعيات.",
         deleted_teacher_id: teacherId,
         auth_deleted: true,
-        operation_id: operationId
+        operation_id: operationId,
+        deletion_request_completed: deletionRequestCompleted
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
