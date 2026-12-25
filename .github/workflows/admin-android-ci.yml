@@ -73,11 +73,11 @@ jobs:
         run: deno check supabase/functions/admin-delete-teacher/index.ts
 
       - name: Build installable admin debug APK
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload admin debug APK
-        if: success() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@v4
         with:
           name: midar-admin-debug-apk
