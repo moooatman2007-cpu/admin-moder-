@@ -679,7 +679,8 @@ class SessionPersistenceAndAuthTest {
         val gateway2 = FakeSupabaseAuthGateway(manager2)
         val vm2 = LoginViewModel(repo, SupabaseLoginAuthService(gateway2) { nowSec + 10 })
         vm2.restoreSessionOnStartupIfNeeded()
-        advanceUntilIdle()
+        runCurrent()
+        vm2.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vm2.startupAuthState.value)
         assertEquals("admin-B", gateway2.currentUserIdOrNull())
