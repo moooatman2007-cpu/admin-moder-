@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: admin-android-ci-${{ github.ref }}
+  group: admin-android-ci-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -53,10 +53,16 @@ jobs:
             exit 1
           fi
 
-      - name: Android unit tests and lint
-        run: |
-          chmod +x ./gradlew
-          ./gradlew testDebugUnitTest lintDebug --stacktrace
+      - name: Prepare Gradle wrapper
+        run: chmod +x ./gradlew
+
+      - name: Android unit tests
+        timeout-minutes: 25
+        run: ./gradlew testDebugUnitTest --stacktrace --console=plain --info
+
+      - name: Android lint
+        timeout-minutes: 15
+        run: ./gradlew lintDebug --stacktrace --console=plain
 
       - name: Test admin teacher-deletion Edge Function
         run: |
@@ -67,11 +73,11 @@ jobs:
         run: deno check supabase/functions/admin-delete-teacher/index.ts
 
       - name: Build installable admin debug APK
-        if: github.event_name != 'pull_request'
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload admin debug APK
-        if: success() && github.event_name != 'pull_request'
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@v4
         with:
           name: midar-admin-debug-apk
