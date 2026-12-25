@@ -333,7 +333,8 @@ class SessionPersistenceAndAuthTest {
         val vm1 = LoginViewModel(repo, SupabaseLoginAuthService(gateway1) { fixedNow })
 
         vm1.login("sozanatea61@gmail.com", "strong-pass")
-        advanceUntilIdle()
+        runCurrent()
+        vm1.pauseAutoRefreshOnBackground()
 
         assertTrue(vm1.uiState.value is LoginState.Success)
         assertTrue(vm1.startupAuthState.value is StartupAuthState.Authenticated)
@@ -345,7 +346,8 @@ class SessionPersistenceAndAuthTest {
         val vm2 = LoginViewModel(repo, SupabaseLoginAuthService(gateway2) { fixedNow + 60 })
 
         vm2.restoreSessionOnStartupIfNeeded()
-        advanceUntilIdle()
+        runCurrent()
+        vm2.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vm2.startupAuthState.value)
         assertEquals("Should not require sign-in again", 0, gateway2.signInCallCount)
@@ -357,7 +359,8 @@ class SessionPersistenceAndAuthTest {
         val vmAfterReboot = LoginViewModel(repo, SupabaseLoginAuthService(gatewayAfterReboot) { fixedNow + 120 })
 
         vmAfterReboot.restoreSessionOnStartupIfNeeded()
-        advanceUntilIdle()
+        runCurrent()
+        vmAfterReboot.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vmAfterReboot.startupAuthState.value)
         assertEquals("admin-uid-1", gatewayAfterReboot.currentUserIdOrNull())
@@ -400,7 +403,8 @@ class SessionPersistenceAndAuthTest {
         val vm = LoginViewModel(repo, SupabaseLoginAuthService(gateway) { nowSec })
 
         vm.restoreSessionOnStartupIfNeeded()
-        advanceUntilIdle()
+        runCurrent()
+        vm.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vm.startupAuthState.value)
         assertEquals(1, gateway.refreshCallCount)
@@ -431,7 +435,8 @@ class SessionPersistenceAndAuthTest {
         }
         val vm401 = LoginViewModel(repo401ThenOk, SupabaseLoginAuthService(gateway401) { nowSec })
         vm401.restoreSessionOnStartupIfNeeded()
-        advanceUntilIdle()
+        runCurrent()
+        vm401.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vm401.startupAuthState.value)
         assertEquals(1, gateway401.refreshCallCount)
@@ -487,7 +492,8 @@ class SessionPersistenceAndAuthTest {
         // Scenario 7: Network comes back -> user/ON_START retries -> Authenticated directly without login screen
         online = true
         vm.retryStartupSessionCheck()
-        advanceUntilIdle()
+        runCurrent()
+        vm.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vm.startupAuthState.value)
         assertEquals("new-rt-online", manager.loadSession()?.refreshToken)
@@ -568,7 +574,8 @@ class SessionPersistenceAndAuthTest {
         val vm1 = LoginViewModel(repo, SupabaseLoginAuthService(gateway1) { nowSec })
 
         vm1.login("sozanatea61@gmail.com", "password123")
-        advanceUntilIdle()
+        runCurrent()
+        vm1.pauseAutoRefreshOnBackground()
         assertEquals(StartupAuthState.Authenticated, vm1.startupAuthState.value)
         assertNotNull(manager1.loadSession())
 
@@ -652,7 +659,8 @@ class SessionPersistenceAndAuthTest {
 
         // Admin A logs in
         vm1.login("adminA@madar.com", "passA")
-        advanceUntilIdle()
+        runCurrent()
+        vm1.pauseAutoRefreshOnBackground()
         assertEquals("admin-A", manager1.loadSession()?.user?.id)
 
         // Admin A logs out
@@ -661,7 +669,8 @@ class SessionPersistenceAndAuthTest {
 
         // Admin B logs in
         vm1.login("adminB@madar.com", "passB")
-        advanceUntilIdle()
+        runCurrent()
+        vm1.pauseAutoRefreshOnBackground()
         assertEquals(StartupAuthState.Authenticated, vm1.startupAuthState.value)
         assertEquals("admin-B", manager1.loadSession()?.user?.id)
 
@@ -809,7 +818,8 @@ class SessionPersistenceAndAuthTest {
         val vm = LoginViewModel(repo, SupabaseLoginAuthService(gateway) { nowSec })
 
         vm.login("warn@madar.com", "strong-pass")
-        advanceUntilIdle()
+        runCurrent()
+        vm.pauseAutoRefreshOnBackground()
 
         assertEquals(StartupAuthState.Authenticated, vm.startupAuthState.value)
         assertNotNull(vm.sessionPersistenceWarning.value)
