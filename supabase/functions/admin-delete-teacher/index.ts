@@ -1052,7 +1052,8 @@ export async function handleTeacherDeletion(
   }
 }
 
-// Serve with Deno standard server
+// Serve with Deno standard server. Keep test-only injected clients out of
+// the Handler signature because Deno's second argument is ConnInfo.
 if (typeof serve === "function") {
-  serve(handleTeacherDeletion);
+  serve((req: Request) => handleTeacherDeletion(req));
 }
