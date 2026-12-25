@@ -509,6 +509,7 @@ class SessionPersistenceAndAuthTest {
         vmInApp.ensureSessionFreshAndAuthorizedOnResume()
         assertEquals(StartupAuthState.Authenticated, vmInApp.startupAuthState.value)
         assertEquals(0, gatewayUnexpired.signOutCallCount)
+        vmInApp.pauseAutoRefreshOnBackground()
     }
 
     @Test
