@@ -53,10 +53,16 @@ jobs:
             exit 1
           fi
 
-      - name: Android unit tests and lint
-        run: |
-          chmod +x ./gradlew
-          ./gradlew testDebugUnitTest lintDebug --stacktrace
+      - name: Prepare Gradle wrapper
+        run: chmod +x ./gradlew
+
+      - name: Android unit tests
+        timeout-minutes: 25
+        run: ./gradlew testDebugUnitTest --stacktrace --console=plain --info
+
+      - name: Android lint
+        timeout-minutes: 15
+        run: ./gradlew lintDebug --stacktrace --console=plain
 
       - name: Test admin teacher-deletion Edge Function
         run: |
