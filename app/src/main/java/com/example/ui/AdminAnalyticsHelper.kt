@@ -177,7 +177,7 @@ object AdminAnalyticsHelper {
             )
         }
 
-        val timestampNow = SimpleDateFormat("HH:mm • yyyy-MM-dd", Locale.US).format(Date.from(now))
+        val timestampNow = SimpleDateFormat("HH:mm • yyyy-MM-dd", Locale.US).format(Date(now.toEpochMilli()))
         return ExtendedDashboardStats(
             newTeachersToday = serverExtendedJson?.get("new_teachers_today")?.jsonPrimitive?.intOrNull ?: computedNewToday,
             newTeachersThisMonth = serverExtendedJson?.get("new_teachers_month")?.jsonPrimitive?.intOrNull ?: computedNewMonth,
