@@ -485,8 +485,12 @@ class SupabaseLoginAuthService(
         }
         isForegroundRefreshStopped = false
         val job = scope.launch {
+            var retryDelayOverrideMs: Long? = null
             while (isActive && !isForegroundRefreshStopped) {
-                val delayMs = computeNextRefreshDelayMs()
+                // A transient failure must retry after its backoff, not after both the
+                // backoff and the normal token-expiry interval.
+                val delayMs = retryDelayOverrideMs ?: computeNextRefreshDelayMs()
+                retryDelayOverrideMs = null
                 if (delayMs == null) {
                     break
                 }
@@ -495,11 +499,11 @@ class SupabaseLoginAuthService(
 
                 when (val result = prepareStoredSession(forceRefresh = true)) {
                     is SessionPrepareResult.Ready -> {
-                        // Next loop iteration schedules against newly rotated expiresAt
+                        // The rotated token determines the next normal refresh interval.
                     }
                     is SessionPrepareResult.TransientError -> {
-                        // Preserve session on 429/5xx/offline; retry after backoff while foregrounded
-                        delay(transientRetryDelayMs)
+                        // Preserve the stored session and schedule exactly one backoff delay.
+                        retryDelayOverrideMs = transientRetryDelayMs
                     }
                     is SessionPrepareResult.Invalidated -> {
                         onInvalidated?.invoke(result.message)
