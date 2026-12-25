@@ -1,7 +1,7 @@
 // @ts-check
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleTeacherDeletion } from "./index.ts";
+import { handleTeacherDeletion, canDeleteTeacherAccountStatus } from "./index.ts";
 
 // Set environment variables for Edge Function runtime simulation
 process.env.SUPABASE_URL = "https://mock-project.supabase.co";
@@ -886,4 +886,14 @@ test("26. Real Function: Successful end-to-end deletion returns HTTP 200 with op
   const log = mockAdmin._logsStore[0];
   assert.equal(log.action, "DELETE_TEACHER");
   assert.equal(log.details.result_status, "SUCCESS");
+});
+
+
+test("verified self-service deletion requests may delete only suspended teachers", () => {
+  assert.equal(canDeleteTeacherAccountStatus("suspended", true), true);
+  assert.equal(canDeleteTeacherAccountStatus("suspended", false), false);
+  assert.equal(canDeleteTeacherAccountStatus("active", true), false);
+  assert.equal(canDeleteTeacherAccountStatus("pending", false), true);
+  assert.equal(canDeleteTeacherAccountStatus("rejected", false), true);
+  assert.equal(canDeleteTeacherAccountStatus("unknown", true), false);
 });
