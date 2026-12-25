@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
-          grep -q '^SUPABASE_URL=https://oknpfsvmopdsgsfbbdcs\\.supabase\\.co$' .env
+          grep -q '^SUPABASE_URL=https://oknpfsvmopdsgsfbbdcs\.supabase\.co$' .env
           grep -q '^SUPABASE_KEY=sb_publishable_' .env
           if grep -Eq 'YOUR_SUPABASE_URL|YOUR_SUPABASE_ANON_KEY|placeholder' .env; then
             echo "::error::Supabase client config still contains placeholders."
